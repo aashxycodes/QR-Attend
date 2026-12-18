@@ -64,8 +64,24 @@ export async function POST(request: NextRequest) {
         });
 
         return NextResponse.json({ student }, { status: 201 });
-    } catch (error) {
+    } catch (error: unknown) {
         console.error('Admin students POST error:', error);
-        return NextResponse.json({ error: 'Failed to save student record.' }, { status: 500 });
+        const errObj = error as { code?: string; message?: string; details?: string } | null;
+        if (errObj?.code === '42P01' || errObj?.code === 'PGRST205') {
+            return NextResponse.json(
+                { error: 'Table students_registry does not exist in Supabase. Run the SQL in Supabase_Instructions_Frontend.md first.' },
+                { status: 500 }
+            );
+        }
+        if (errObj?.code === '42501') {
+            return NextResponse.json(
+                { error: 'Supabase RLS policy is blocking writes to students_registry. Disable RLS or add a policy for the anon key.' },
+                { status: 403 }
+            );
+        }
+        return NextResponse.json(
+            { error: errObj?.message || 'Failed to save student record.' },
+            { status: 500 }
+        );
     }
 }

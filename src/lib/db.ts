@@ -410,23 +410,33 @@ export async function createRegisteredStudent(input: {
     email?: string;
     createdBy?: string;
 }): Promise<RegisteredStudent> {
-    const { data, error } = await supabase
+    const baseRow = {
+        student_id: normalizeStudentId(input.studentId),
+        full_name: input.fullName.trim(),
+        class_name: input.className.trim(),
+        division: input.division.trim(),
+        department: input.department.trim(),
+        course: input.course.trim(),
+        email: (input.email || '').trim().toLowerCase(),
+    };
+
+    let result = await supabase
         .from('students_registry')
-        .insert([{
-            student_id: normalizeStudentId(input.studentId),
-            full_name: input.fullName.trim(),
-            class_name: input.className.trim(),
-            division: input.division.trim(),
-            department: input.department.trim(),
-            course: input.course.trim(),
-            email: (input.email || '').trim().toLowerCase(),
-            created_by: input.createdBy || null,
-        }])
+        .insert([{ ...baseRow, created_by: input.createdBy || null }])
         .select()
         .single();
 
-    if (error) throw error;
-    return data as RegisteredStudent;
+    // If admin JWT userId isn't in users table (23503 FK), retry with created_by = null
+    if (result.error && result.error.code === '23503') {
+        result = await supabase
+            .from('students_registry')
+            .insert([{ ...baseRow, created_by: null }])
+            .select()
+            .single();
+    }
+
+    if (result.error) throw result.error;
+    return result.data as RegisteredStudent;
 }
 
 export async function bulkImportRegisteredStudents(
