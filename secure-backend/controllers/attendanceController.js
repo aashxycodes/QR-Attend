@@ -111,6 +111,12 @@ exports.createChallenge = async (req, res) => {
         });
     } catch (error) {
         console.error(`[CHALLENGE ERROR] ${error.message}`);
+        if (error.code === 'MISSING_SIGNING_SECRET') {
+            return res.status(500).json({
+                status: 'error',
+                message: 'Backend QR_SIGNING_SECRET is not configured on the server.',
+            });
+        }
         return res.status(500).json({
             status: 'error',
             message: 'Server error while verifying QR code.',
@@ -249,6 +255,12 @@ exports.markAttendance = async (req, res) => {
         });
     } catch (error) {
         console.error(`[ATTENDANCE ERROR] ${error.message}`);
+        if (error.code === 'MISSING_SIGNING_SECRET') {
+            return res.status(500).json({
+                status: 'error',
+                message: 'Backend QR_SIGNING_SECRET is not configured on the server.',
+            });
+        }
         if (error.code === '23505') {
             return res.status(409).json({
                 status: 'error',

@@ -7,11 +7,14 @@ const PIN_STEP_SECONDS = 20;
 let warnedMissingSecret = false;
 
 function getSigningSecret() {
-    const secret = process.env.QR_SIGNING_SECRET || process.env.JWT_SECRET;
+    const raw = process.env.QR_SIGNING_SECRET || process.env.JWT_SECRET;
+    const secret = typeof raw === 'string' ? raw.trim() : '';
     if (secret) return secret;
 
     if (process.env.NODE_ENV === 'production') {
-        throw new Error('QR_SIGNING_SECRET (or JWT_SECRET) environment variable must be set in production.');
+        const err = new Error('QR_SIGNING_SECRET (or JWT_SECRET) environment variable must be set in production.');
+        err.code = 'MISSING_SIGNING_SECRET';
+        throw err;
     }
 
     if (!warnedMissingSecret) {

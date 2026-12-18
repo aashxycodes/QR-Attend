@@ -72,6 +72,9 @@ const PORT = process.env.PORT || 5000;
 app.listen(PORT, () => {
     console.log(`Secure server running (Supabase Integration) on port ${PORT}...`);
     console.log(`Requires: SUPABASE_URL and SUPABASE_ANON_KEY in .env file`);
+    if (process.env.NODE_ENV === 'production' && !process.env.QR_SIGNING_SECRET && !process.env.JWT_SECRET) {
+        console.error('CRITICAL: QR_SIGNING_SECRET is missing in production! QR verification will fail until it is set.');
+    }
 });
 
 
