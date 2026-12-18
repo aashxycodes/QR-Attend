@@ -1,0 +1,107 @@
+import { NextRequest, NextResponse } from 'next/server';
+import {
+    getRegisteredStudentById,
+    getStudentAccountById,
+    createStudentAccount,
+    normalizeStudentId,
+} from '@/lib/db';
+import { hashPassword } from '@/lib/auth';
+import { createStudentToken } from '@/lib/studentAuth';
+
+function normalizeName(name: string): string {
+    return name.trim().toLowerCase().replace(/\s+/g, ' ');
+}
+
+export async function POST(request: NextRequest) {
+    try {
+        const { studentId, fullName, password, confirmPassword } = await request.json();
+
+        if (!studentId || !fullName || !password || !confirmPassword) {
+            return NextResponse.json(
+                { error: 'Student ID, Full Name, Password, and Confirm Password are required.' },
+                { status: 400 }
+            );
+        }
+
+        if (typeof password !== 'string' || password.length < 6) {
+            return NextResponse.json(
+                { error: 'Password must be at least 6 characters.' },
+                { status: 400 }
+            );
+        }
+
+        if (password !== confirmPassword) {
+            return NextResponse.json(
+                { error: 'Passwords do not match.' },
+                { status: 400 }
+            );
+        }
+
+        const normalizedId = normalizeStudentId(String(studentId));
+        const registered = await getRegisteredStudentById(normalizedId);
+
+        if (!registered) {
+            return NextResponse.json(
+                { error: 'Student ID was not found in the central student registry. Contact your administrator.' },
+                { status: 404 }
+            );
+        }
+
+        if (normalizeName(String(fullName)) !== normalizeName(registered.full_name)) {
+            return NextResponse.json(
+                { error: 'Full Name does not match the registered name for this Student ID.' },
+                { status: 403 }
+            );
+        }
+
+        const existingAccount = await getStudentAccountById(normalizedId);
+        if (existingAccount) {
+            return NextResponse.json(
+                { error: 'An account already exists for this Student ID. Please sign in.' },
+                { status: 409 }
+            );
+        }
+
+        const passwordHash = hashPassword(password);
+        const account = await createStudentAccount(normalizedId, passwordHash);
+
+        const token = await createStudentToken(
+            {
+                studentId: registered.student_id,
+                accountId: account.id,
+                fullName: registered.full_name,
+            },
+            true
+        );
+
+        const response = NextResponse.json(
+            {
+                student: {
+                    studentId: registered.student_id,
+                    fullName: registered.full_name,
+                    className: registered.class_name,
+                    division: registered.division,
+                    department: registered.department,
+                    course: registered.course,
+                    email: registered.email || '',
+                    profilePicture: account.profile_picture || null,
+                },
+                message: 'Student account registered successfully.',
+            },
+            { status: 201 }
+        );
+
+        response.cookies.set('student-token', token, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            maxAge: 60 * 60 * 24 * 30,
+            path: '/',
+        });
+
+        return response;
+    } catch (error) {
+        console.error('Student register error:', error);
+        return NextResponse.json({ error: 'Registration failed.' }, { status: 500 });
+    }
+}

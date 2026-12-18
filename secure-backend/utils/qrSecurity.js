@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const QR_TOKEN_TTL_SECONDS = 25;
+const QR_TOKEN_TTL_SECONDS = 30;
 const CHALLENGE_TOKEN_TTL_SECONDS = 120;
 const PIN_STEP_SECONDS = 20;
 
@@ -61,12 +61,34 @@ function verifySignedToken(token) {
     }
 }
 
+function verifyStudentAuthToken(authHeader) {
+    if (!authHeader || typeof authHeader !== 'string' || !authHeader.startsWith('Bearer ')) {
+        return { valid: false, reason: 'Student authentication required.' };
+    }
+    const token = authHeader.slice(7).trim();
+    const payload = verifySignedToken(token);
+    if (!payload || payload.typ !== 'student_auth' || !payload.studentId || !payload.fullName) {
+        return { valid: false, reason: 'Invalid student session token. Please sign in again.' };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp !== 'number' || now > payload.exp) {
+        return { valid: false, reason: 'Student session token expired. Refresh and try again.' };
+    }
+    return {
+        valid: true,
+        student: {
+            studentId: String(payload.studentId).trim().toUpperCase(),
+            fullName: String(payload.fullName).trim(),
+        },
+    };
+}
+
 function verifyQrToken(token, expectedSessionId) {
     const payload = verifySignedToken(token);
     if (!payload || payload.typ !== 'qr') {
         return { valid: false, reason: 'Invalid QR token.' };
     }
-    if (payload.sid !== expectedSessionId) {
+    if (expectedSessionId && payload.sid !== expectedSessionId) {
         return { valid: false, reason: 'QR token does not match this session.' };
     }
     const now = Math.floor(Date.now() / 1000);
@@ -124,7 +146,6 @@ function verifyProjectorPin(sessionId, providedPin) {
     if (!/^\d{4}$/.test(normalized)) return false;
 
     const currentStep = Math.floor(Date.now() / 1000 / PIN_STEP_SECONDS);
-    // Allow current 20s window and immediately preceding window to avoid edge-of-flip rejections
     const validPins = [
         computePinForStep(sessionId, currentStep),
         computePinForStep(sessionId, currentStep - 1),
@@ -143,6 +164,7 @@ module.exports = {
     QR_TOKEN_TTL_SECONDS,
     CHALLENGE_TOKEN_TTL_SECONDS,
     PIN_STEP_SECONDS,
+    verifyStudentAuthToken,
     verifyQrToken,
     createChallengeToken,
     verifyChallengeToken,

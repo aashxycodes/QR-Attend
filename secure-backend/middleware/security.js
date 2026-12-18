@@ -1,7 +1,7 @@
 const rateLimit = require('express-rate-limit');
 const { validationResult, body } = require('express-validator');
+const { verifyStudentAuthToken } = require('../utils/qrSecurity');
 
-// Rate limiter tuned for classrooms behind shared NAT Wi-Fi while still blocking automated spam
 const attendanceRateLimiter = rateLimit({
     windowMs: 5 * 60 * 1000,
     max: 60,
@@ -13,7 +13,6 @@ const attendanceRateLimiter = rateLimit({
     legacyHeaders: false,
 });
 
-// General API rate limiter
 const apiRateLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,
     max: 200,
@@ -22,6 +21,32 @@ const apiRateLimiter = rateLimit({
         message: 'Too many requests overall, please slow down.'
     }
 });
+
+// Enforce authenticated student identity from signed Authorization header (never trust req.body.studentId)
+function requireAuthenticatedStudent(req, res, next) {
+    try {
+        const result = verifyStudentAuthToken(req.headers.authorization);
+        if (!result.valid) {
+            return res.status(401).json({
+                status: 'error',
+                message: result.reason,
+            });
+        }
+        req.authStudent = result.student;
+        next();
+    } catch (error) {
+        if (error.code === 'MISSING_SIGNING_SECRET') {
+            return res.status(500).json({
+                status: 'error',
+                message: 'Backend QR_SIGNING_SECRET is not configured on the server.',
+            });
+        }
+        return res.status(401).json({
+            status: 'error',
+            message: 'Student authentication failed.',
+        });
+    }
+}
 
 const validateChallengeData = [
     body('sessionId').isString().trim().notEmpty().withMessage('Valid Session ID is required'),
@@ -41,12 +66,11 @@ const validateChallengeData = [
 ];
 
 const validateAttendanceData = [
-    body('studentId').isString().trim().notEmpty().withMessage('Valid Student ID is required').escape(),
-    body('studentName').isString().trim().notEmpty().withMessage('Valid Student Name is required').escape(),
-    body('sessionId').isString().trim().notEmpty().withMessage('Valid Session ID is required'),
-    body('pin').isString().trim().matches(/^\d{4}$/).withMessage('Valid 4-digit classroom PIN is required'),
+    body('sessionId').optional().isString().trim(),
+    body('qrToken').optional().isString().trim(),
+    body('challengeToken').optional().isString().trim(),
+    body('pin').optional().isString().trim(),
     body('deviceId').isString().trim().isLength({ min: 8, max: 128 }).withMessage('Valid Device ID is required'),
-    body('challengeToken').isString().trim().notEmpty().withMessage('Check-in challenge token is required'),
 
     (req, res, next) => {
         const errors = validationResult(req);
@@ -57,6 +81,12 @@ const validateAttendanceData = [
                 errors: errors.array()
             });
         }
+        if (!req.body.qrToken && !req.body.challengeToken) {
+            return res.status(400).json({
+                status: 'error',
+                message: 'A live QR token is required to mark attendance.',
+            });
+        }
         next();
     }
 ];
@@ -64,6 +94,7 @@ const validateAttendanceData = [
 module.exports = {
     attendanceRateLimiter,
     apiRateLimiter,
+    requireAuthenticatedStudent,
     validateChallengeData,
     validateAttendanceData
 };

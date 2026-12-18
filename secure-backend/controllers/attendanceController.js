@@ -8,15 +8,14 @@ const {
     hashDeviceId,
 } = require('../utils/qrSecurity');
 
-// In-memory replay & per-device-per-session guards (backed by Supabase device_hash when column exists)
-const usedChallenges = new Map(); // jti -> expSeconds
+const usedTokens = new Map(); // jti -> expSeconds
 const sessionDeviceRegistry = new Map(); // sessionId -> Set<deviceHash>
-let warnedMissingDeviceColumn = false;
+let warnedMissingExtraColumns = false;
 
-function pruneExpiredChallenges() {
+function pruneExpiredTokens() {
     const now = Math.floor(Date.now() / 1000);
-    for (const [jti, exp] of usedChallenges.entries()) {
-        if (now > exp) usedChallenges.delete(jti);
+    for (const [jti, exp] of usedTokens.entries()) {
+        if (now > exp) usedTokens.delete(jti);
     }
 }
 
@@ -57,7 +56,7 @@ async function fetchActiveSession(sessionId) {
     return { session: activeSession };
 }
 
-// Step 1: Exchange live QR token for a device-bound check-in challenge
+// Step 1 (optional challenge flow): Exchange live QR token for a device-bound challenge
 exports.createChallenge = async (req, res) => {
     try {
         const { sessionId, qrToken, deviceId } = req.body;
@@ -79,8 +78,6 @@ exports.createChallenge = async (req, res) => {
         }
 
         const deviceHash = hashDeviceId(deviceId);
-
-        // Reject early if this device already checked in for this session
         if (getSessionDeviceSet(sessionId).has(deviceHash)) {
             return res.status(409).json({
                 status: 'error',
@@ -124,52 +121,116 @@ exports.createChallenge = async (req, res) => {
     }
 };
 
-// Step 2: Mark attendance with challenge token + live rotating projector PIN + device lock
+// Authenticated Student Attendance Marking (never trusts req.body.studentId)
 exports.markAttendance = async (req, res) => {
     try {
-        pruneExpiredChallenges();
+        pruneExpiredTokens();
 
-        const { studentId, studentName, sessionId, pin, deviceId, challengeToken } = req.body;
+        // Always read authenticated student identity from verified server token
+        const studentId = req.authStudent.studentId;
+        const studentName = req.authStudent.fullName;
+
+        const { qrToken, challengeToken, pin, deviceId } = req.body;
+        let resolvedSessionId = req.body.sessionId ? String(req.body.sessionId).trim() : '';
         const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection?.remoteAddress || 'unknown';
         const deviceHash = hashDeviceId(deviceId);
 
-        console.log(`[ATTENDANCE ATTEMPT] IP: ${ipAddress} | Student: ${studentId} | Session: ${sessionId}`);
+        console.log(`[ATTENDANCE ATTEMPT] IP: ${ipAddress} | AuthStudent: ${studentId}`);
 
-        // 1. Verify challenge token & device binding
-        const challengeCheck = verifyChallengeToken(challengeToken, sessionId, deviceHash);
-        if (!challengeCheck.valid) {
+        // Verify either direct live QR token (from Student Portal scanner) or challengeToken + PIN
+        let consumedJti = null;
+        let consumedExp = null;
+
+        if (qrToken) {
+            const qrCheck = verifyQrToken(qrToken, resolvedSessionId || undefined);
+            if (!qrCheck.valid) {
+                return res.status(403).json({
+                    status: 'error',
+                    message: qrCheck.reason,
+                });
+            }
+            resolvedSessionId = qrCheck.payload.sid;
+            consumedJti = `qr:${qrCheck.payload.jti}`;
+            consumedExp = qrCheck.payload.exp;
+
+            // Optional PIN check if PIN was provided alongside QR token
+            if (pin && !verifyProjectorPin(resolvedSessionId, pin)) {
+                return res.status(403).json({
+                    status: 'error',
+                    message: 'Invalid or expired classroom PIN.',
+                });
+            }
+        } else {
+            if (!resolvedSessionId) {
+                return res.status(400).json({
+                    status: 'error',
+                    message: 'Session ID is required.',
+                });
+            }
+            const challengeCheck = verifyChallengeToken(challengeToken, resolvedSessionId, deviceHash);
+            if (!challengeCheck.valid) {
+                return res.status(403).json({
+                    status: 'error',
+                    message: challengeCheck.reason,
+                });
+            }
+            if (usedTokens.has(`ch:${challengeCheck.payload.jti}`)) {
+                return res.status(409).json({
+                    status: 'error',
+                    message: 'This check-in token has already been used. Please re-scan the QR code.',
+                });
+            }
+            if (!verifyProjectorPin(resolvedSessionId, pin)) {
+                return res.status(403).json({
+                    status: 'error',
+                    message: 'Invalid or expired classroom PIN. Enter the current 4-digit code shown on screen.',
+                });
+            }
+            consumedJti = `ch:${challengeCheck.payload.jti}`;
+            consumedExp = challengeCheck.payload.exp;
+        }
+
+        // Verify student exists in central registry
+        const { data: registeredStudent, error: regError } = await supabase
+            .from('students_registry')
+            .select('student_id, full_name')
+            .eq('student_id', studentId)
+            .maybeSingle();
+
+        if (!regError && !registeredStudent) {
             return res.status(403).json({
                 status: 'error',
-                message: challengeCheck.reason,
+                message: 'Your Student ID is not active in the central student registry.',
             });
         }
 
-        if (usedChallenges.has(challengeCheck.payload.jti)) {
-            return res.status(409).json({
-                status: 'error',
-                message: 'This check-in token has already been used. Please re-scan the QR code.',
-            });
-        }
-
-        // 2. Verify live rotating 4-digit projector PIN
-        if (!verifyProjectorPin(sessionId, pin)) {
-            return res.status(403).json({
-                status: 'error',
-                message: 'Invalid or expired classroom PIN. Enter the current 4-digit code shown on screen.',
-            });
-        }
-
-        // 3. Verify session exists, is active, and is not expired
-        const sessionResult = await fetchActiveSession(sessionId);
+        // Verify session exists, is active, and is not expired
+        const sessionResult = await fetchActiveSession(resolvedSessionId);
         if (sessionResult.errorStatus) {
             return res.status(sessionResult.errorStatus).json({
                 status: 'error',
                 message: sessionResult.errorMessage,
             });
         }
+        const activeSession = sessionResult.session;
 
-        // 4. Enforce one check-in per device per session
-        if (getSessionDeviceSet(sessionId).has(deviceHash)) {
+        // Enforce one check-in per student per session
+        const { data: existingStudent } = await supabase
+            .from('attendees')
+            .select('id')
+            .ilike('student_id', studentId)
+            .eq('session_id', resolvedSessionId)
+            .maybeSingle();
+
+        if (existingStudent) {
+            return res.status(409).json({
+                status: 'error',
+                message: 'You have already marked attendance for this session.',
+            });
+        }
+
+        // Enforce one check-in per device per session
+        if (getSessionDeviceSet(resolvedSessionId).has(deviceHash)) {
             return res.status(409).json({
                 status: 'error',
                 message: 'Attendance has already been marked from this device for this session.',
@@ -179,54 +240,41 @@ exports.markAttendance = async (req, res) => {
         const { data: existingDevice, error: devError } = await supabase
             .from('attendees')
             .select('id')
-            .eq('session_id', sessionId)
+            .eq('session_id', resolvedSessionId)
             .eq('device_hash', deviceHash)
             .maybeSingle();
 
         if (!devError && existingDevice) {
-            getSessionDeviceSet(sessionId).add(deviceHash);
+            getSessionDeviceSet(resolvedSessionId).add(deviceHash);
             return res.status(409).json({
                 status: 'error',
                 message: 'Attendance has already been marked from this device for this session.',
             });
         }
 
-        // 5. Enforce one check-in per Student ID per session
-        const { data: existingStudent } = await supabase
-            .from('attendees')
-            .select('id')
-            .eq('student_id', studentId)
-            .eq('session_id', sessionId)
-            .maybeSingle();
-
-        if (existingStudent) {
-            return res.status(409).json({
-                status: 'error',
-                message: 'Attendance already marked for this Student ID.',
-            });
-        }
-
-        // 6. Store in Supabase (include device_hash & ip_address if columns exist, fallback cleanly if not migrated yet)
+        const resolvedSubject = (activeSession.subject || activeSession.title || '').trim();
         const baseRecord = {
             id: uuidv4(),
             student_id: studentId,
-            student_name: studentName,
-            session_id: sessionId,
+            student_name: registeredStudent?.full_name || studentName,
+            session_id: resolvedSessionId,
         };
 
         let insertResult = await supabase
             .from('attendees')
             .insert([{
                 ...baseRecord,
+                status: 'present',
+                subject: resolvedSubject,
                 device_hash: deviceHash,
                 ip_address: String(ipAddress),
             }])
             .select();
 
         if (insertResult.error && isMissingColumnError(insertResult.error)) {
-            if (!warnedMissingDeviceColumn) {
-                console.warn('Note: attendees.device_hash/ip_address columns not present in Supabase; falling back to base columns + in-memory device guard.');
-                warnedMissingDeviceColumn = true;
+            if (!warnedMissingExtraColumns) {
+                console.warn('Note: Some optional columns on attendees are not present in Supabase; falling back to base columns.');
+                warnedMissingExtraColumns = true;
             }
             insertResult = await supabase
                 .from('attendees')
@@ -241,16 +289,21 @@ exports.markAttendance = async (req, res) => {
 
         const attendanceRecord = insertResult.data;
 
-        // Mark challenge & device as consumed
-        usedChallenges.set(challengeCheck.payload.jti, challengeCheck.payload.exp);
-        getSessionDeviceSet(sessionId).add(deviceHash);
+        if (consumedJti && consumedExp && consumedJti.startsWith('ch:')) {
+            usedTokens.set(consumedJti, consumedExp);
+        }
+        getSessionDeviceSet(resolvedSessionId).add(deviceHash);
 
         return res.status(201).json({
             status: 'success',
-            message: 'Attendance securely logged!',
+            message: 'Attendance marked as Present!',
             data: {
                 studentId: attendanceRecord[0].student_id,
+                studentName: attendanceRecord[0].student_name,
                 sessionId: attendanceRecord[0].session_id,
+                sessionTitle: activeSession.title,
+                subject: resolvedSubject,
+                markedAt: attendanceRecord[0].marked_at,
             }
         });
     } catch (error) {

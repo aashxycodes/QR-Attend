@@ -1,61 +1,102 @@
-# Supabase Frontend Schema Migration 
+# Supabase Unified Schema Migration
 
-Since we removed `better-sqlite3`, you need to create these tables in your Supabase database specifically for the Next.js frontend dashboard. 
+Run these SQL commands in **Supabase Dashboard -> SQL Editor**.
+All additions use `IF NOT EXISTS` / `CREATE TABLE IF NOT EXISTS` so existing `users`, `sessions_dashboard`, and `attendees` records are preserved.
 
-Go to your Supabase Project -> SQL Editor -> Run these commands:
-
-### 1. Users Table
+### 1. Users Table (Administrators / Teachers)
 ```sql
-CREATE TABLE users (
+CREATE TABLE IF NOT EXISTS users (
   id uuid PRIMARY KEY,
   name text NOT NULL,
   email text UNIQUE NOT NULL,
   password text NOT NULL,
   role text NOT NULL DEFAULT 'teacher',
+  phone text DEFAULT '',
+  institution text DEFAULT '',
   created_at timestamptz DEFAULT now()
 );
+
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS phone text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS institution text DEFAULT '';
 ```
 
 ### 2. Dashboard Sessions Table
-*(We use `sessions_dashboard` to separate the frontend UI tables from the actual Secure Backend validator tables)*
 ```sql
-CREATE TABLE sessions_dashboard (
+CREATE TABLE IF NOT EXISTS sessions_dashboard (
   id uuid PRIMARY KEY,
   title text NOT NULL,
+  subject text DEFAULT '',
   description text DEFAULT '',
   creator_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status text NOT NULL DEFAULT 'active',
   expires_at timestamptz,
   created_at timestamptz DEFAULT now()
 );
+
+ALTER TABLE sessions_dashboard
+  ADD COLUMN IF NOT EXISTS subject text DEFAULT '';
 ```
 
-### 3. Analytics Attendees Table
-*(This table stores attendees purely for the dashboard analytics view)*
+### 3. Central Pre-Registered Student Registry (Admin-managed)
+Students cannot create records here. They can only register an account if their `student_id` and `full_name` match a row in this table.
 ```sql
-CREATE TABLE attendees (
+CREATE TABLE IF NOT EXISTS students_registry (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  student_id text UNIQUE NOT NULL,
+  full_name text NOT NULL,
+  class_name text NOT NULL,
+  division text NOT NULL,
+  department text NOT NULL,
+  course text NOT NULL,
+  email text DEFAULT '',
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
+  created_at timestamptz DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_students_registry_student_id ON students_registry (student_id);
+```
+
+### 4. Student Portal Accounts
+```sql
+CREATE TABLE IF NOT EXISTS student_accounts (
+  id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
+  student_id text UNIQUE NOT NULL REFERENCES students_registry(student_id) ON DELETE CASCADE,
+  password_hash text NOT NULL,
+  profile_picture text,
+  phone text DEFAULT '',
+  bio text DEFAULT '',
+  reset_token_hash text,
+  reset_token_expires_at timestamptz,
+  created_at timestamptz DEFAULT now()
+);
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_student_accounts_student_id ON student_accounts (student_id);
+```
+
+### 5. Attendees Table (Unified Attendance Records)
+```sql
+CREATE TABLE IF NOT EXISTS attendees (
   id uuid PRIMARY KEY,
   session_id uuid NOT NULL REFERENCES sessions_dashboard(id) ON DELETE CASCADE,
   student_name text NOT NULL,
   student_id text NOT NULL,
+  status text NOT NULL DEFAULT 'present',
+  subject text DEFAULT '',
   device_hash text,
   ip_address text,
   marked_at timestamptz DEFAULT now(),
   UNIQUE(session_id, student_id)
 );
 
--- Enforce one check-in per device per session
-CREATE UNIQUE INDEX unique_device_session ON attendees (session_id, device_hash)
-WHERE device_hash IS NOT NULL;
-```
-
-#### Upgrading an existing `attendees` table
-If you already created `attendees` earlier, run this migration in Supabase SQL Editor to persist per-device anti-proxy locks across server restarts:
-```sql
 ALTER TABLE attendees
+  ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'present',
+  ADD COLUMN IF NOT EXISTS subject text DEFAULT '',
   ADD COLUMN IF NOT EXISTS device_hash text,
   ADD COLUMN IF NOT EXISTS ip_address text;
 
 CREATE UNIQUE INDEX IF NOT EXISTS unique_device_session ON attendees (session_id, device_hash)
 WHERE device_hash IS NOT NULL;
+
+CREATE INDEX IF NOT EXISTS idx_attendees_student_id ON attendees (student_id);
 ```

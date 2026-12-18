@@ -9,6 +9,7 @@ import { ArrowLeft, Lock, Unlock, Trash2, QrCode, Users, Copy, Check, Hourglass 
 interface Session {
     id: string;
     title: string;
+    subject?: string;
     description: string;
     status: string;
     expires_at: string | null;
@@ -19,6 +20,7 @@ interface Attendee {
     id: string;
     student_name: string;
     student_id: string;
+    status?: string;
     marked_at: string;
 }
 
@@ -33,6 +35,12 @@ export default function SessionDetailPage() {
     const [projectorPin, setProjectorPin] = useState('');
     const [pinCountdown, setPinCountdown] = useState(0);
     const [copied, setCopied] = useState(false);
+
+    const [manualStudentId, setManualStudentId] = useState('');
+    const [manualStatus, setManualStatus] = useState<'present' | 'absent'>('present');
+    const [manualSubmitting, setManualSubmitting] = useState(false);
+    const [manualMsg, setManualMsg] = useState('');
+
     const router = useRouter();
 
     const attendLink = typeof window !== 'undefined' && qrToken
@@ -75,7 +83,6 @@ export default function SessionDetailPage() {
         fetchSession();
     }, [fetchSession]);
 
-    // Rotate QR token & projector PIN every 10 seconds while session is active
     useEffect(() => {
         if (!session || session.status !== 'active') {
             setQrToken('');
@@ -89,7 +96,6 @@ export default function SessionDetailPage() {
         return () => clearInterval(rotateInterval);
     }, [session?.status, fetchQrToken]);
 
-    // Local 1s countdown for PIN display and immediate refresh when PIN flips
     useEffect(() => {
         if (!session || session.status !== 'active') return;
         const tick = setInterval(() => {
@@ -161,9 +167,32 @@ export default function SessionDetailPage() {
         setTimeout(() => setCopied(false), 2000);
     };
 
+    const handleAdminManualMark = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setManualMsg('');
+        setManualSubmitting(true);
+        try {
+            const res = await fetch(`/api/sessions/${sessionId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ studentId: manualStudentId, status: manualStatus }),
+            });
+            const data = await res.json();
+            if (!res.ok) {
+                setManualMsg(data.error || 'Could not update attendance.');
+                return;
+            }
+            setManualStudentId('');
+            setManualMsg('Attendance updated.');
+            fetchSession();
+        } finally {
+            setManualSubmitting(false);
+        }
+    };
+
     if (loading) {
         return (
-            <div className="loading-container">
+            <div className="loading-container" style={{ minHeight: '100vh' }}>
                 <div className="spinner"></div>
                 <p>Loading session...</p>
             </div>
@@ -175,13 +204,17 @@ export default function SessionDetailPage() {
     return (
         <div className="page-container">
             <div className="container">
-                {/* Header */}
                 <div className="detail-header">
                     <div>
                         <Link href="/dashboard" className="detail-back-link">
                             <ArrowLeft size={14} /> Sessions
                         </Link>
-                        <h1 style={{ fontSize: '1.5rem', fontWeight: 600, letterSpacing: '-0.02em' }}>{session.title}</h1>
+                        <h1 style={{ fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.02em' }}>{session.title}</h1>
+                        {session.subject && (
+                            <p style={{ color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', marginTop: 4 }}>
+                                Subject: {session.subject}
+                            </p>
+                        )}
                         {session.description && (
                             <p style={{ color: 'var(--text-secondary)', marginTop: 4, fontSize: '0.9rem' }}>{session.description}</p>
                         )}
@@ -216,17 +249,16 @@ export default function SessionDetailPage() {
                     </div>
                 </div>
 
-                {/* Hairline-separated Two-Column Workspace */}
                 <div className="detail-split">
                     <div className="detail-qr-pane">
                         <h2 className="detail-pane-title">
-                            <QrCode size={16} color="var(--text-muted)" /> Live Check-in QR
+                            <QrCode size={16} color="var(--accent-primary)" /> Live Check-in QR
                         </h2>
 
                         {session.status !== 'active' ? (
-                            <div className="empty-state" style={{ padding: '28px 0', textAlign: 'left', width: '100%' }}>
+                            <div className="empty-state" style={{ padding: '24px', width: '100%' }}>
                                 <h3>Check-in disabled</h3>
-                                <p>Reopen this session to generate a rotating QR code and PIN.</p>
+                                <p>Reopen this session to generate a rotating QR code.</p>
                             </div>
                         ) : (
                             <>
@@ -244,8 +276,8 @@ export default function SessionDetailPage() {
                                     <div style={{
                                         width: '100%',
                                         marginTop: 18,
-                                        paddingTop: 16,
-                                        paddingBottom: 16,
+                                        paddingTop: 14,
+                                        paddingBottom: 14,
                                         borderTop: '1px solid var(--border-secondary)',
                                         borderBottom: '1px solid var(--border-secondary)',
                                         display: 'flex',
@@ -254,28 +286,27 @@ export default function SessionDetailPage() {
                                         gap: 12,
                                     }}>
                                         <div>
-                                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', textTransform: 'uppercase' }}>
+                                            <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', textTransform: 'uppercase' }}>
                                                 Classroom PIN
                                             </div>
                                             <div style={{
-                                                fontSize: '1.75rem',
+                                                fontSize: '1.6rem',
                                                 fontWeight: 700,
                                                 fontFamily: 'var(--font-mono)',
                                                 letterSpacing: '0.2em',
-                                                color: 'var(--text-primary)',
-                                                marginTop: 2,
+                                                color: 'var(--accent-primary)',
                                             }}>
                                                 {projectorPin}
                                             </div>
                                         </div>
-                                        <div style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                        <div style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
                                             Rotates in {pinCountdown}s
                                         </div>
                                     </div>
                                 )}
 
                                 <p style={{ color: 'var(--text-muted)', fontSize: '0.8125rem', marginTop: 14 }}>
-                                    QR code and PIN rotate automatically. Students must enter the PIN shown above.
+                                    Students scan this QR code from the Student Portal scanner.
                                 </p>
                                 <div className="share-link">
                                     <input type="text" readOnly value={attendLink} aria-label="Live attendance link" />
@@ -290,7 +321,7 @@ export default function SessionDetailPage() {
                     <div className="detail-attendees-pane">
                         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
                             <h2 className="detail-pane-title" style={{ marginBottom: 0 }}>
-                                <Users size={16} color="var(--text-muted)" /> Attendees ({attendees.length})
+                                <Users size={16} color="var(--accent-primary)" /> Attendees ({attendees.length})
                             </h2>
                             {session.status === 'active' && (
                                 <div className="live-indicator">
@@ -300,27 +331,71 @@ export default function SessionDetailPage() {
                             )}
                         </div>
 
+                        {/* Admin Manual Status Override */}
+                        <form
+                            onSubmit={handleAdminManualMark}
+                            style={{
+                                display: 'flex',
+                                gap: 8,
+                                marginBottom: 16,
+                                flexWrap: 'wrap',
+                                paddingBottom: 16,
+                                borderBottom: '1px solid var(--border-secondary)',
+                            }}
+                        >
+                            <input
+                                type="text"
+                                className="input"
+                                placeholder="Student ID (e.g., STU2026001)"
+                                value={manualStudentId}
+                                onChange={(e) => setManualStudentId(e.target.value)}
+                                required
+                                style={{ flex: 1, minWidth: 160, fontFamily: 'var(--font-mono)', textTransform: 'uppercase' }}
+                            />
+                            <select
+                                className="select"
+                                value={manualStatus}
+                                onChange={(e) => setManualStatus(e.target.value as 'present' | 'absent')}
+                                style={{ width: 120 }}
+                            >
+                                <option value="present">Present</option>
+                                <option value="absent">Absent</option>
+                            </select>
+                            <button type="submit" className="btn btn-secondary btn-sm" disabled={manualSubmitting}>
+                                {manualSubmitting ? 'Saving...' : 'Mark'}
+                            </button>
+                        </form>
+                        {manualMsg && (
+                            <p style={{ fontSize: '0.8rem', color: 'var(--accent-primary)', marginBottom: 12 }}>{manualMsg}</p>
+                        )}
+
                         {attendees.length === 0 ? (
                             <div className="empty-state" style={{ padding: '40px 16px' }}>
                                 <div className="empty-icon">
                                     <Hourglass size={28} />
                                 </div>
                                 <h3>No check-ins yet</h3>
-                                <p>Incoming submissions appear here automatically.</p>
+                                <p>Incoming verified student scans appear here automatically.</p>
                             </div>
                         ) : (
                             <ul className="attendee-list">
-                                {attendees.map((a) => (
-                                    <li key={a.id} className="attendee-item">
-                                        <div className="attendee-info">
-                                            <span className="attendee-name">{a.student_name}</span>
-                                            <span className="attendee-id">ID: {a.student_id}</span>
-                                        </div>
-                                        <span className="attendee-time">
-                                            {new Date(a.marked_at).toLocaleTimeString()}
-                                        </span>
-                                    </li>
-                                ))}
+                                {attendees.map((a) => {
+                                    const st = a.status === 'absent' ? 'absent' : 'present';
+                                    return (
+                                        <li key={a.id} className="attendee-item">
+                                            <div className="attendee-info">
+                                                <span className="attendee-name">{a.student_name}</span>
+                                                <span className="attendee-id">ID: {a.student_id}</span>
+                                            </div>
+                                            <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                                <span className={`status-badge ${st}`}>{st}</span>
+                                                <span className="attendee-time">
+                                                    {new Date(a.marked_at).toLocaleTimeString()}
+                                                </span>
+                                            </div>
+                                        </li>
+                                    );
+                                })}
                             </ul>
                         )}
                     </div>

@@ -1,7 +1,8 @@
 import crypto from 'crypto';
 
-export const QR_TOKEN_TTL_SECONDS = 25;
+export const QR_TOKEN_TTL_SECONDS = 30;
 export const PIN_STEP_SECONDS = 20;
+export const STUDENT_AUTH_TTL_SECONDS = 600;
 
 let warnedMissingSecret = false;
 
@@ -44,6 +45,19 @@ export function createQrToken(sessionId: string): { token: string; expiresInSeco
         token: signPayload(payload),
         expiresInSeconds: QR_TOKEN_TTL_SECONDS,
     };
+}
+
+export function createStudentBackendAuthToken(studentId: string, fullName: string): string {
+    const now = Math.floor(Date.now() / 1000);
+    const payload = {
+        typ: 'student_auth',
+        studentId,
+        fullName,
+        iat: now,
+        exp: now + STUDENT_AUTH_TTL_SECONDS,
+        jti: crypto.randomBytes(8).toString('hex'),
+    };
+    return signPayload(payload);
 }
 
 export function getProjectorPinInfo(sessionId: string): { pin: string; pinRemainingSeconds: number } {

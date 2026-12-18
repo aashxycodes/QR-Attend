@@ -9,7 +9,12 @@ import {
     User,
     LogOut,
     ClipboardCheck,
+    Users,
+    GraduationCap,
+    Sun,
+    Moon,
 } from './Icons';
+import { useTheme } from '../providers';
 
 interface UserInfo {
     userId?: string;
@@ -25,6 +30,7 @@ interface NavbarProps {
 export default function Navbar({ variant = 'auto' }: NavbarProps) {
     const router = useRouter();
     const pathname = usePathname();
+    const { theme, toggleTheme } = useTheme();
     const [user, setUser] = useState<UserInfo | null>(null);
     const [loggingOut, setLoggingOut] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -62,6 +68,7 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
     function getActiveKey(path: string): string | null {
         if (isLandingGuest) return null;
         if (path === '/dashboard/analytics') return 'analytics';
+        if (path === '/dashboard/students') return 'students';
         if (path === '/dashboard/profile') return 'profile';
         if (path.startsWith('/dashboard')) return 'dashboard';
         return null;
@@ -92,7 +99,6 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
             aria-label="Main Navigation"
         >
             <div className="nav-content-wrapper">
-                {/* Brand */}
                 <Link href={user ? '/dashboard' : '/'} className="navbar-brand" id="nav-brand">
                     <span className="brand-icon"><ClipboardCheck size={15} color="#fff" /></span>
                     <span className="brand-name">
@@ -100,15 +106,26 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                     </span>
                 </Link>
 
-                {/* Desktop Navigation */}
                 {isLandingGuest ? (
                     <div className="navbar-links-wrapper">
                         <a href="#workflow" className="nav-item-btn">Workflow</a>
                         <a href="#features" className="nav-item-btn">Capabilities</a>
                         <div className="nav-divider" />
-                        <Link href="/login" className="nav-item-btn">Sign In</Link>
+                        <button
+                            type="button"
+                            onClick={toggleTheme}
+                            className="nav-item-btn"
+                            aria-label="Toggle color theme"
+                            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                        >
+                            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+                        </button>
+                        <Link href="/student/login" className="nav-item-btn">
+                            <GraduationCap size={15} />
+                            Student Portal
+                        </Link>
                         <Link href="/login" className="btn btn-primary btn-sm">
-                            Get Started
+                            Admin Sign In
                         </Link>
                     </div>
                 ) : (
@@ -120,6 +137,15 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                         >
                             <span className="nav-item-icon"><LayoutDashboard size={15} /></span>
                             <span className="nav-item-label">Sessions</span>
+                        </Link>
+
+                        <Link
+                            href="/dashboard/students"
+                            className={`nav-item-btn ${activeKey === 'students' ? 'is-active' : ''}`}
+                            id="nav-btn-students"
+                        >
+                            <span className="nav-item-icon"><Users size={15} /></span>
+                            <span className="nav-item-label">Students</span>
                         </Link>
 
                         <Link
@@ -147,6 +173,16 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                         <div className="nav-divider" />
 
                         <button
+                            type="button"
+                            onClick={toggleTheme}
+                            className="nav-item-btn"
+                            aria-label="Toggle color theme"
+                            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                        >
+                            {theme === 'dark' ? <Sun size={15} /> : <Moon size={15} />}
+                        </button>
+
+                        <button
                             onClick={handleLogout}
                             disabled={loggingOut}
                             className="nav-item-btn nav-logout-btn"
@@ -165,20 +201,20 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                     </div>
                 )}
 
-                {/* Mobile toggle */}
-                <button
-                    className={`nav-mobile-toggle ${mobileOpen ? 'is-active' : ''}`}
-                    onClick={() => setMobileOpen(!mobileOpen)}
-                    aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
-                    id="nav-mobile-toggle-btn"
-                >
-                    <span className="hamburger-line top" />
-                    <span className="hamburger-line middle" />
-                    <span className="hamburger-line bottom" />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                    <button
+                        className={`nav-mobile-toggle ${mobileOpen ? 'is-active' : ''}`}
+                        onClick={() => setMobileOpen(!mobileOpen)}
+                        aria-label={mobileOpen ? 'Close menu' : 'Open menu'}
+                        id="nav-mobile-toggle-btn"
+                    >
+                        <span className="hamburger-line top" />
+                        <span className="hamburger-line middle" />
+                        <span className="hamburger-line bottom" />
+                    </button>
+                </div>
             </div>
 
-            {/* Mobile drawer */}
             <div className={`nav-mobile-drawer ${mobileOpen ? 'is-open' : ''}`}>
                 {isLandingGuest ? (
                     <div className="mobile-nav-links">
@@ -188,9 +224,14 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                         <a href="#features" onClick={() => setMobileOpen(false)} className="mobile-nav-item">
                             <span className="mobile-title">Capabilities</span>
                         </a>
+                        <button type="button" onClick={toggleTheme} className="mobile-nav-item">
+                            <span className="mobile-icon-box">{theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}</span>
+                            <span className="mobile-title">{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+                        </button>
                         <div className="mobile-divider" />
-                        <Link href="/login" onClick={() => setMobileOpen(false)} className="mobile-nav-item">
-                            <span className="mobile-title">Sign In</span>
+                        <Link href="/student/login" onClick={() => setMobileOpen(false)} className="mobile-nav-item">
+                            <span className="mobile-icon-box"><GraduationCap size={16} /></span>
+                            <span className="mobile-title">Student Portal</span>
                         </Link>
                         <Link
                             href="/login"
@@ -198,7 +239,7 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                             className="btn btn-primary"
                             style={{ textAlign: 'center', marginTop: 8 }}
                         >
-                            Get Started
+                            Admin Sign In
                         </Link>
                     </div>
                 ) : (
@@ -219,17 +260,24 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                                 href="/dashboard"
                                 onClick={() => setMobileOpen(false)}
                                 className={`mobile-nav-item ${activeKey === 'dashboard' ? 'is-active' : ''}`}
-                                id="mobile-nav-dashboard"
                             >
                                 <span className="mobile-icon-box"><LayoutDashboard size={16} /></span>
                                 <span className="mobile-title">Sessions</span>
                             </Link>
 
                             <Link
+                                href="/dashboard/students"
+                                onClick={() => setMobileOpen(false)}
+                                className={`mobile-nav-item ${activeKey === 'students' ? 'is-active' : ''}`}
+                            >
+                                <span className="mobile-icon-box"><Users size={16} /></span>
+                                <span className="mobile-title">Students</span>
+                            </Link>
+
+                            <Link
                                 href="/dashboard/analytics"
                                 onClick={() => setMobileOpen(false)}
                                 className={`mobile-nav-item ${activeKey === 'analytics' ? 'is-active' : ''}`}
-                                id="mobile-nav-analytics"
                             >
                                 <span className="mobile-icon-box"><BarChart3 size={16} /></span>
                                 <span className="mobile-title">Analytics</span>
@@ -239,11 +287,15 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                                 href="/dashboard/profile"
                                 onClick={() => setMobileOpen(false)}
                                 className={`mobile-nav-item ${activeKey === 'profile' ? 'is-active' : ''}`}
-                                id="mobile-nav-profile"
                             >
                                 <span className="mobile-icon-box"><User size={16} /></span>
                                 <span className="mobile-title">Profile</span>
                             </Link>
+
+                            <button type="button" onClick={toggleTheme} className="mobile-nav-item">
+                                <span className="mobile-icon-box">{theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}</span>
+                                <span className="mobile-title">{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+                            </button>
 
                             <div className="mobile-divider" />
 
@@ -251,7 +303,6 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                                 onClick={() => { setMobileOpen(false); handleLogout(); }}
                                 disabled={loggingOut}
                                 className="mobile-nav-item mobile-logout-btn"
-                                id="mobile-nav-logout"
                             >
                                 <span className="mobile-icon-box" style={{ color: 'var(--accent-danger)' }}>
                                     {loggingOut ? <span className="nav-spinner" /> : <LogOut size={16} />}

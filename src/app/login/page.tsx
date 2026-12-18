@@ -201,6 +201,11 @@ export default function LoginPage() {
                     >
                         {isRegister ? 'Sign in' : 'Create account'}
                     </button>
+                    <div style={{ marginTop: 10 }}>
+                        <Link href="/student/login" style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                            Student? Go to Student Portal
+                        </Link>
+                    </div>
                 </div>
             </div>
         </div>

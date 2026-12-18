@@ -8,6 +8,7 @@ import { Plus, Users, Calendar, Inbox, ArrowRight } from '@/app/components/Icons
 interface Session {
     id: string;
     title: string;
+    subject?: string;
     description: string;
     status: string;
     attendee_count: number;
@@ -27,6 +28,7 @@ export default function DashboardPage() {
     const [loading, setLoading] = useState(true);
     const [showModal, setShowModal] = useState(false);
     const [newTitle, setNewTitle] = useState('');
+    const [newSubject, setNewSubject] = useState('');
     const [newDesc, setNewDesc] = useState('');
     const [newExpiry, setNewExpiry] = useState('60');
     const [creating, setCreating] = useState(false);
@@ -66,6 +68,7 @@ export default function DashboardPage() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     title: newTitle,
+                    subject: newSubject,
                     description: newDesc,
                     expiresInMinutes: parseInt(newExpiry) || null,
                 }),
@@ -73,6 +76,7 @@ export default function DashboardPage() {
             if (res.ok) {
                 setShowModal(false);
                 setNewTitle('');
+                setNewSubject('');
                 setNewDesc('');
                 setNewExpiry('60');
                 fetchData();
@@ -84,7 +88,7 @@ export default function DashboardPage() {
 
     if (loading) {
         return (
-            <div className="loading-container">
+            <div className="loading-container" style={{ minHeight: '100vh' }}>
                 <div className="spinner"></div>
                 <p>Loading dashboard...</p>
             </div>
@@ -100,23 +104,28 @@ export default function DashboardPage() {
                 <div className="container">
                     <div className="dashboard-header">
                         <div>
-                            <h1>Sessions</h1>
+                            <h1>Admin Sessions</h1>
                             {user?.name && <p className="dashboard-user-meta">{user.name}</p>}
                         </div>
-                        <button className="btn btn-primary" onClick={() => setShowModal(true)}>
-                            <span className="btn-icon"><Plus size={16} /></span>
-                            New Session
-                        </button>
+                        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                            <Link href="/dashboard/students" className="btn btn-secondary">
+                                <Users size={16} />
+                                Student Registry
+                            </Link>
+                            <button className="btn btn-primary" onClick={() => setShowModal(true)}>
+                                <span className="btn-icon"><Plus size={16} /></span>
+                                New Session
+                            </button>
+                        </div>
                     </div>
 
-                    {/* Hairline Metric Strip */}
                     <div className="metric-strip mb-32">
                         <div className="metric-cell">
                             <div className="metric-value">{sessions.length}</div>
                             <div className="metric-label">Total sessions</div>
                         </div>
                         <div className="metric-cell">
-                            <div className="metric-value">{activeSessions.length}</div>
+                            <div className="metric-value emerald">{activeSessions.length}</div>
                             <div className="metric-label">Active</div>
                         </div>
                         <div className="metric-cell">
@@ -129,9 +138,8 @@ export default function DashboardPage() {
                         </div>
                     </div>
 
-                    {/* Sessions List */}
                     <div className="section-header-row">
-                        <h2 className="section-title">Recent</h2>
+                        <h2 className="section-title">Recent Sessions</h2>
                     </div>
 
                     {sessions.length === 0 ? (
@@ -140,7 +148,7 @@ export default function DashboardPage() {
                                 <Inbox size={36} />
                             </div>
                             <h3>No sessions</h3>
-                            <p>Create an attendance session to generate a QR code.</p>
+                            <p>Create an attendance session to generate a rotating QR code.</p>
                             <button className="btn btn-primary mt-16" onClick={() => setShowModal(true)}>
                                 <span className="btn-icon"><Plus size={16} /></span>
                                 New Session
@@ -153,6 +161,18 @@ export default function DashboardPage() {
                                     <div className="session-row-main">
                                         <div className="session-row-title-line">
                                             <span className="session-row-title">{session.title}</span>
+                                            {session.subject && (
+                                                <span style={{
+                                                    fontSize: '0.72rem',
+                                                    fontFamily: 'var(--font-mono)',
+                                                    padding: '2px 8px',
+                                                    borderRadius: 9999,
+                                                    background: 'var(--accent-primary-muted)',
+                                                    color: 'var(--accent-primary)',
+                                                }}>
+                                                    {session.subject}
+                                                </span>
+                                            )}
                                             <span className={`session-status ${session.status}`}>
                                                 <span className="status-dot" />
                                                 {session.status}
@@ -179,14 +199,13 @@ export default function DashboardPage() {
                 </div>
             </div>
 
-            {/* Create Session Modal */}
             {showModal && (
                 <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setShowModal(false); }}>
                     <div className="modal">
-                        <h2>New session</h2>
+                        <h2>New Session</h2>
                         <form onSubmit={handleCreateSession}>
                             <div className="input-group">
-                                <label htmlFor="session-title">Title</label>
+                                <label htmlFor="session-title">Session Title</label>
                                 <input
                                     id="session-title"
                                     className="input"
@@ -195,6 +214,17 @@ export default function DashboardPage() {
                                     value={newTitle}
                                     onChange={(e) => setNewTitle(e.target.value)}
                                     required
+                                />
+                            </div>
+                            <div className="input-group">
+                                <label htmlFor="session-subject">Subject</label>
+                                <input
+                                    id="session-subject"
+                                    className="input"
+                                    type="text"
+                                    placeholder="Data Structures & Algorithms"
+                                    value={newSubject}
+                                    onChange={(e) => setNewSubject(e.target.value)}
                                 />
                             </div>
                             <div className="input-group">

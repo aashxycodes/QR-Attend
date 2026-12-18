@@ -70,7 +70,7 @@ export default function AnalyticsPage() {
 
     if (loading) {
         return (
-            <div className="loading-container">
+            <div className="loading-container" style={{ minHeight: '100vh' }}>
                 <div className="spinner"></div>
                 <p>Loading analytics...</p>
             </div>
@@ -87,12 +87,12 @@ export default function AnalyticsPage() {
         },
         scales: {
             x: {
-                grid: { color: 'rgba(255,255,255,0.05)' },
-                ticks: { color: '#a1a1aa', font: { family: 'Inter, sans-serif' } },
+                grid: { color: 'rgba(148, 163, 184, 0.08)' },
+                ticks: { color: '#94a3b8', font: { family: 'Inter, sans-serif' } },
             },
             y: {
-                grid: { color: 'rgba(255,255,255,0.05)' },
-                ticks: { color: '#a1a1aa', font: { family: 'Inter, sans-serif' } },
+                grid: { color: 'rgba(148, 163, 184, 0.08)' },
+                ticks: { color: '#94a3b8', font: { family: 'Inter, sans-serif' } },
                 beginAtZero: true,
             },
         },
@@ -106,13 +106,13 @@ export default function AnalyticsPage() {
         datasets: [{
             label: 'Check-ins',
             data: data.dailyTrend.map(d => d.count),
-            borderColor: '#3b82f6',
-            backgroundColor: 'rgba(59, 130, 246, 0.1)',
+            borderColor: '#10b981',
+            backgroundColor: 'rgba(16, 185, 129, 0.14)',
             fill: true,
             tension: 0.35,
             pointRadius: 4,
-            pointBackgroundColor: '#3b82f6',
-            pointBorderColor: '#09090b',
+            pointBackgroundColor: '#10b981',
+            pointBorderColor: '#090b0d',
             pointBorderWidth: 2,
             pointHoverRadius: 6,
         }],
@@ -123,9 +123,9 @@ export default function AnalyticsPage() {
         datasets: [{
             label: 'Attendees',
             data: data.sessions.slice(0, 10).map(s => s.attendeeCount),
-            backgroundColor: '#2563eb',
-            hoverBackgroundColor: '#3b82f6',
-            borderRadius: 4,
+            backgroundColor: '#10b981',
+            hoverBackgroundColor: '#34d399',
+            borderRadius: 6,
             borderSkipped: false,
         }],
     };
@@ -136,7 +136,7 @@ export default function AnalyticsPage() {
         labels: ['Active', 'Closed / Expired'],
         datasets: [{
             data: [activeCount, closedCount],
-            backgroundColor: ['#4ade80', '#52525b'],
+            backgroundColor: ['#10b981', '#ef4444'],
             borderWidth: 0,
             hoverOffset: 4,
         }],
@@ -149,14 +149,13 @@ export default function AnalyticsPage() {
                     <h1>Analytics</h1>
                 </div>
 
-                {/* Hairline Metric Strip */}
                 <div className="metric-strip mb-32">
                     <div className="metric-cell">
                         <div className="metric-value">{data.overview.totalSessions}</div>
                         <div className="metric-label">Total sessions</div>
                     </div>
                     <div className="metric-cell">
-                        <div className="metric-value">{data.overview.totalAttendees}</div>
+                        <div className="metric-value emerald">{data.overview.totalAttendees}</div>
                         <div className="metric-label">Total check-ins</div>
                     </div>
                     <div className="metric-cell">
@@ -169,8 +168,7 @@ export default function AnalyticsPage() {
                     </div>
                 </div>
 
-                {/* Charts */}
-                <div className="grid-2 mb-32" style={{ gap: '36px' }}>
+                <div className="grid-2 mb-32">
                     <div className="chart-panel">
                         <h3>
                             <span className="chart-icon"><TrendingUp size={16} /></span>
@@ -180,7 +178,7 @@ export default function AnalyticsPage() {
                             {data.dailyTrend.length > 0 ? (
                                 <Line data={lineData} options={chartOptions} />
                             ) : (
-                                <div className="empty-state" style={{ padding: 32, borderBottom: 'none' }}>
+                                <div className="empty-state" style={{ padding: 32, border: 'none' }}>
                                     <p>No check-in history yet.</p>
                                 </div>
                             )}
@@ -201,13 +199,13 @@ export default function AnalyticsPage() {
                                         plugins: {
                                             legend: {
                                                 position: 'bottom',
-                                                labels: { color: '#a1a1aa', font: { family: 'Inter, sans-serif' }, padding: 20 },
+                                                labels: { color: '#94a3b8', font: { family: 'Inter, sans-serif' }, padding: 20 },
                                             },
                                         },
                                     }}
                                 />
                             ) : (
-                                <div className="empty-state" style={{ padding: 32, borderBottom: 'none' }}>
+                                <div className="empty-state" style={{ padding: 32, border: 'none' }}>
                                     <p>No sessions created yet.</p>
                                 </div>
                             )}
@@ -224,7 +222,7 @@ export default function AnalyticsPage() {
                         {data.sessions.length > 0 ? (
                             <Bar data={barData} options={chartOptions} />
                         ) : (
-                            <div className="empty-state" style={{ padding: 32, borderBottom: 'none' }}>
+                            <div className="empty-state" style={{ padding: 32, border: 'none' }}>
                                 <p>No session data yet.</p>
                             </div>
                         )}

@@ -1,0 +1,71 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getAuthUser } from '@/lib/auth';
+import {
+    listRegisteredStudents,
+    createRegisteredStudent,
+    bulkImportRegisteredStudents,
+    getRegisteredStudentById,
+} from '@/lib/db';
+
+export async function GET() {
+    const user = await getAuthUser();
+    if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    const students = await listRegisteredStudents();
+    return NextResponse.json({ students });
+}
+
+export async function POST(request: NextRequest) {
+    const user = await getAuthUser();
+    if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    try {
+        const body = await request.json();
+
+        // Bulk import mode
+        if (Array.isArray(body.students)) {
+            const result = await bulkImportRegisteredStudents(body.students, user.userId);
+            return NextResponse.json({
+                message: `Imported ${result.inserted} new, updated ${result.updated}, skipped ${result.skipped}.`,
+                ...result,
+            });
+        }
+
+        // Single student add mode
+        const { studentId, fullName, className, division, department, course, email } = body;
+        if (!studentId || !fullName || !className || !division || !department || !course) {
+            return NextResponse.json(
+                { error: 'Student ID, Full Name, Class, Division, Department, and Course are required.' },
+                { status: 400 }
+            );
+        }
+
+        const existing = await getRegisteredStudentById(String(studentId));
+        if (existing) {
+            return NextResponse.json(
+                { error: 'A student with this Student ID is already registered.' },
+                { status: 409 }
+            );
+        }
+
+        const student = await createRegisteredStudent({
+            studentId: String(studentId),
+            fullName: String(fullName),
+            className: String(className),
+            division: String(division),
+            department: String(department),
+            course: String(course),
+            email: email ? String(email) : '',
+            createdBy: user.userId,
+        });
+
+        return NextResponse.json({ student }, { status: 201 });
+    } catch (error) {
+        console.error('Admin students POST error:', error);
+        return NextResponse.json({ error: 'Failed to save student record.' }, { status: 500 });
+    }
+}

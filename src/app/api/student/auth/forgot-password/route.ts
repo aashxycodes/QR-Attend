@@ -1,0 +1,114 @@
+import crypto from 'crypto';
+import { NextRequest, NextResponse } from 'next/server';
+import {
+    getRegisteredStudentById,
+    getStudentAccountById,
+    setStudentResetToken,
+    updateStudentPassword,
+    normalizeStudentId,
+} from '@/lib/db';
+import { hashPassword } from '@/lib/auth';
+import { hashResetToken } from '@/lib/studentAuth';
+
+export async function POST(request: NextRequest) {
+    try {
+        const body = await request.json();
+        const { action } = body;
+
+        if (action === 'request') {
+            const { studentId, email } = body;
+            if (!studentId || !email) {
+                return NextResponse.json(
+                    { error: 'Student ID and registered email are required.' },
+                    { status: 400 }
+                );
+            }
+
+            const normalizedId = normalizeStudentId(String(studentId));
+            const [registered, account] = await Promise.all([
+                getRegisteredStudentById(normalizedId),
+                getStudentAccountById(normalizedId),
+            ]);
+
+            if (
+                registered &&
+                account &&
+                registered.email &&
+                registered.email.trim().toLowerCase() === String(email).trim().toLowerCase()
+            ) {
+                const rawCode = crypto.randomBytes(4).toString('hex').toUpperCase();
+                const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+                await setStudentResetToken(normalizedId, hashResetToken(rawCode), expiresAt);
+
+                return NextResponse.json({
+                    message: 'Reset code generated. Enter it below to set a new password.',
+                    ...(process.env.NODE_ENV !== 'production' ? { devResetCode: rawCode } : {}),
+                });
+            }
+
+            return NextResponse.json({
+                message: 'If your Student ID and email match our records, a reset code has been issued. You may also request a reset code from your administrator.',
+            });
+        }
+
+        if (action === 'reset') {
+            const { studentId, resetCode, newPassword, confirmPassword } = body;
+            if (!studentId || !resetCode || !newPassword || !confirmPassword) {
+                return NextResponse.json(
+                    { error: 'All fields are required.' },
+                    { status: 400 }
+                );
+            }
+
+            if (typeof newPassword !== 'string' || newPassword.length < 6) {
+                return NextResponse.json(
+                    { error: 'New password must be at least 6 characters.' },
+                    { status: 400 }
+                );
+            }
+
+            if (newPassword !== confirmPassword) {
+                return NextResponse.json(
+                    { error: 'Passwords do not match.' },
+                    { status: 400 }
+                );
+            }
+
+            const normalizedId = normalizeStudentId(String(studentId));
+            const account = await getStudentAccountById(normalizedId);
+
+            if (
+                !account ||
+                !account.reset_token_hash ||
+                !account.reset_token_expires_at ||
+                new Date() > new Date(account.reset_token_expires_at)
+            ) {
+                return NextResponse.json(
+                    { error: 'Invalid or expired reset code.' },
+                    { status: 400 }
+                );
+            }
+
+            const providedHash = hashResetToken(String(resetCode));
+            const matches = crypto.timingSafeEqual(
+                Buffer.from(providedHash, 'utf8'),
+                Buffer.from(account.reset_token_hash, 'utf8')
+            );
+
+            if (!matches) {
+                return NextResponse.json(
+                    { error: 'Invalid or expired reset code.' },
+                    { status: 400 }
+                );
+            }
+
+            await updateStudentPassword(normalizedId, hashPassword(newPassword));
+            return NextResponse.json({ message: 'Password updated successfully. You can now sign in.' });
+        }
+
+        return NextResponse.json({ error: 'Invalid action.' }, { status: 400 });
+    } catch (error) {
+        console.error('Forgot password error:', error);
+        return NextResponse.json({ error: 'Failed to process password reset.' }, { status: 500 });
+    }
+}

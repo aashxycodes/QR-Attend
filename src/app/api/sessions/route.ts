@@ -9,7 +9,6 @@ export async function GET() {
 
     const sessionsWithCounts = await getSessionsWithCounts(user.userId);
 
-    // Auto-expire any sessions that have passed their expiry time
     const now = new Date();
     for (const session of sessionsWithCounts) {
         if (session.status === 'active' && session.expires_at && now > new Date(session.expires_at)) {
@@ -26,7 +25,7 @@ export async function POST(request: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {
-        const { title, description, expiresInMinutes } = await request.json();
+        const { title, subject, description, expiresInMinutes } = await request.json();
 
         if (!title) {
             return NextResponse.json({ error: 'Title is required' }, { status: 400 });
@@ -38,7 +37,14 @@ export async function POST(request: NextRequest) {
             expiresAt = expiry.toISOString();
         }
 
-        const session = await createSession(uuid(), title, description || '', user.userId, expiresAt);
+        const session = await createSession(
+            uuid(),
+            title,
+            description || '',
+            user.userId,
+            expiresAt,
+            subject || ''
+        );
         return NextResponse.json({ session }, { status: 201 });
     } catch (error) {
         console.error('Create session error:', error);
