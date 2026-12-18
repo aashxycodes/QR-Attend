@@ -34,8 +34,21 @@ export async function POST(request: NextRequest) {
         });
 
         return response;
-    } catch (error) {
+    } catch (error: unknown) {
         console.error('Register error:', error);
-        return NextResponse.json({ error: 'Registration failed' }, { status: 500 });
+        const errObj = error as { code?: string; message?: string } | null;
+        if (errObj?.code === '42P01' || errObj?.code === 'PGRST205') {
+            return NextResponse.json(
+                { error: 'Users table does not exist in Supabase. Run Supabase_Instructions_Frontend.md in Supabase SQL Editor.' },
+                { status: 500 }
+            );
+        }
+        if (errObj?.code === '42501') {
+            return NextResponse.json(
+                { error: 'Supabase RLS policy is blocking registration on the users table.' },
+                { status: 403 }
+            );
+        }
+        return NextResponse.json({ error: errObj?.message || 'Registration failed' }, { status: 500 });
     }
 }

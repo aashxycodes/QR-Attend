@@ -367,7 +367,7 @@ export async function getRegisteredStudentById(studentId: string): Promise<Regis
     const { data, error } = await supabase
         .from('students_registry')
         .select('*')
-        .eq('student_id', normalized)
+        .ilike('student_id', normalized)
         .maybeSingle();
 
     if (error) {
@@ -543,7 +543,7 @@ export async function getStudentAccountById(studentId: string): Promise<StudentA
     const { data, error } = await supabase
         .from('student_accounts')
         .select('*')
-        .eq('student_id', normalized)
+        .ilike('student_id', normalized)
         .maybeSingle();
 
     if (error) {

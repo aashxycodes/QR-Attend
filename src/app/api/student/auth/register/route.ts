@@ -100,8 +100,24 @@ export async function POST(request: NextRequest) {
         });
 
         return response;
-    } catch (error) {
+    } catch (error: unknown) {
         console.error('Student register error:', error);
-        return NextResponse.json({ error: 'Registration failed.' }, { status: 500 });
+        const errObj = error as { code?: string; message?: string } | null;
+        if (errObj?.code === '42P01' || errObj?.code === 'PGRST205') {
+            return NextResponse.json(
+                { error: 'Student database tables do not exist yet. Run Supabase_Instructions_Frontend.md in Supabase SQL Editor.' },
+                { status: 500 }
+            );
+        }
+        if (errObj?.code === '42501') {
+            return NextResponse.json(
+                { error: 'Supabase RLS policy is blocking registration. Disable RLS or allow anon key access on students_registry and student_accounts.' },
+                { status: 403 }
+            );
+        }
+        return NextResponse.json(
+            { error: errObj?.message || 'Registration failed.' },
+            { status: 500 }
+        );
     }
 }
