@@ -78,6 +78,10 @@ export interface Session {
     title: string;
     subject?: string;
     description: string;
+    target_class?: string;
+    target_division?: string;
+    target_department?: string;
+    target_course?: string;
     creator_id: string;
     status: string;
     expires_at: string | null;
@@ -90,13 +94,28 @@ export async function createSession(
     description: string,
     creatorId: string,
     expiresAt: string | null,
-    subject = ''
+    subject = '',
+    targets?: {
+        targetClass?: string;
+        targetDivision?: string;
+        targetDepartment?: string;
+        targetCourse?: string;
+    }
 ): Promise<Session> {
-    const payloadWithSubject = {
+    const normalizeTarget = (val?: string) => {
+        const trimmed = (val || '').trim();
+        return trimmed.toUpperCase() === 'ALL' ? '' : trimmed;
+    };
+
+    const fullPayload = {
         id,
         title,
-        subject,
+        subject: subject.trim(),
         description,
+        target_class: normalizeTarget(targets?.targetClass),
+        target_division: normalizeTarget(targets?.targetDivision),
+        target_department: normalizeTarget(targets?.targetDepartment),
+        target_course: normalizeTarget(targets?.targetCourse),
         creator_id: creatorId,
         expires_at: expiresAt,
         status: 'active',
@@ -104,7 +123,7 @@ export async function createSession(
 
     let result = await supabase
         .from('sessions_dashboard')
-        .insert([payloadWithSubject])
+        .insert([fullPayload])
         .select()
         .single();
 
@@ -114,6 +133,7 @@ export async function createSession(
             .insert([{
                 id,
                 title,
+                subject: subject.trim(),
                 description,
                 creator_id: creatorId,
                 expires_at: expiresAt,
@@ -121,6 +141,21 @@ export async function createSession(
             }])
             .select()
             .single();
+
+        if (result.error && isMissingColumnError(result.error)) {
+            result = await supabase
+                .from('sessions_dashboard')
+                .insert([{
+                    id,
+                    title,
+                    description,
+                    creator_id: creatorId,
+                    expires_at: expiresAt,
+                    status: 'active',
+                }])
+                .select()
+                .single();
+        }
     }
 
     if (result.error) throw result.error;
@@ -380,27 +415,154 @@ export async function getRegisteredStudentById(studentId: string): Promise<Regis
     return (data as RegisteredStudent) || undefined;
 }
 
-export async function listRegisteredStudents(): Promise<(RegisteredStudent & { has_account: boolean })[]> {
-    const { data: students, error } = await supabase
+export interface RegistryStudentWithStats extends RegisteredStudent {
+    has_account: boolean;
+    total_classes: number;
+    total_present: number;
+    total_absent: number;
+    attendance_percentage: number;
+}
+
+export function hasSessionTargets(session: Session): boolean {
+    return Boolean(
+        (session.target_class || '').trim() ||
+        (session.target_division || '').trim() ||
+        (session.target_department || '').trim() ||
+        (session.target_course || '').trim()
+    );
+}
+
+export function doesStudentMatchSession(student: RegisteredStudent, session: Session): boolean {
+    const matchField = (target?: string, actual?: string) => {
+        const t = (target || '').trim().toLowerCase();
+        if (!t || t === 'all') return true;
+        return (actual || '').trim().toLowerCase() === t;
+    };
+
+    return (
+        matchField(session.target_class, student.class_name) &&
+        matchField(session.target_division, student.division) &&
+        matchField(session.target_department, student.department) &&
+        matchField(session.target_course, student.course)
+    );
+}
+
+export async function getRegistryFilterOptions(): Promise<{
+    classes: string[];
+    divisions: string[];
+    departments: string[];
+    courses: string[];
+}> {
+    const { data } = await supabase
+        .from('students_registry')
+        .select('class_name, division, department, course');
+
+    const rows = (data || []) as Array<{
+        class_name: string;
+        division: string;
+        department: string;
+        course: string;
+    }>;
+
+    const uniq = (arr: string[]) =>
+        Array.from(new Set(arr.map((v) => v.trim()).filter(Boolean))).sort();
+
+    return {
+        classes: uniq(rows.map((r) => r.class_name)),
+        divisions: uniq(rows.map((r) => r.division)),
+        departments: uniq(rows.map((r) => r.department)),
+        courses: uniq(rows.map((r) => r.course)),
+    };
+}
+
+export async function getStudentsMatchingSession(session: Session): Promise<RegisteredStudent[]> {
+    if (!hasSessionTargets(session)) {
+        return [];
+    }
+    const { data, error } = await supabase
         .from('students_registry')
         .select('*')
-        .order('created_at', { ascending: false });
+        .order('student_id', { ascending: true });
 
-    if (error || !students) {
-        console.error('Supabase listRegisteredStudents error:', error);
+    if (error || !data) return [];
+    return (data as RegisteredStudent[]).filter((s) => doesStudentMatchSession(s, session));
+}
+
+export async function markRemainingClassStudentsAbsent(
+    session: Session,
+    generateId: () => string
+): Promise<number> {
+    const expected = await getStudentsMatchingSession(session);
+    if (expected.length === 0) return 0;
+
+    const existing = await getAttendeesBySession(session.id);
+    const existingIds = new Set(existing.map((a) => normalizeStudentId(a.student_id)));
+    const subject = (session.subject || session.title || '').trim();
+
+    let count = 0;
+    for (const stu of expected) {
+        if (existingIds.has(normalizeStudentId(stu.student_id))) continue;
+        await upsertAttendanceStatusByAdmin(
+            generateId(),
+            session.id,
+            stu.student_id,
+            stu.full_name,
+            'absent',
+            subject
+        );
+        count++;
+    }
+    return count;
+}
+
+export async function listRegisteredStudents(): Promise<RegistryStudentWithStats[]> {
+    const [studentsRes, accountsRes, sessionsRes, attendeesRes] = await Promise.all([
+        supabase
+            .from('students_registry')
+            .select('*')
+            .order('created_at', { ascending: false }),
+        supabase
+            .from('student_accounts')
+            .select('student_id'),
+        supabase
+            .from('sessions_dashboard')
+            .select('*')
+            .order('created_at', { ascending: false }),
+        supabase
+            .from('attendees')
+            .select('*'),
+    ]);
+
+    if (studentsRes.error || !studentsRes.data) {
+        console.error('Supabase listRegisteredStudents error:', studentsRes.error);
         return [];
     }
 
-    const { data: accounts } = await supabase
-        .from('student_accounts')
-        .select('student_id');
+    const students = studentsRes.data as RegisteredStudent[];
+    const accountSet = new Set((accountsRes.data || []).map((a: { student_id: string }) => normalizeStudentId(a.student_id)));
+    const allSessions = (sessionsRes.data || []) as Session[];
+    const allAttendees = (attendeesRes.data || []) as Attendee[];
 
-    const accountSet = new Set((accounts || []).map((a: { student_id: string }) => a.student_id));
+    const attendeesByStudent = new Map<string, Attendee[]>();
+    for (const a of allAttendees) {
+        const sid = normalizeStudentId(a.student_id);
+        const list = attendeesByStudent.get(sid) || [];
+        list.push(a);
+        attendeesByStudent.set(sid, list);
+    }
 
-    return (students as RegisteredStudent[]).map((s) => ({
-        ...s,
-        has_account: accountSet.has(s.student_id),
-    }));
+    return students.map((s) => {
+        const studentAttendees = attendeesByStudent.get(normalizeStudentId(s.student_id)) || [];
+        const stats = computeStudentAttendanceFromData(s, studentAttendees, allSessions);
+        return {
+            ...s,
+            has_account: accountSet.has(normalizeStudentId(s.student_id)),
+            total_classes: stats.totalClasses,
+            total_present: stats.totalPresent,
+            total_absent: stats.totalAbsent,
+            attendance_percentage: stats.attendancePercentage,
+        };
+    });
 }
 
 export async function createRegisteredStudent(input: {
@@ -653,24 +815,11 @@ export interface StudentAttendanceOverview {
     }>;
 }
 
-export async function getStudentAttendanceOverview(studentId: string): Promise<StudentAttendanceOverview> {
-    const normalized = normalizeStudentId(studentId);
-
-    const [student, attendeesRes, sessionsRes] = await Promise.all([
-        getRegisteredStudentById(normalized),
-        supabase
-            .from('attendees')
-            .select('*')
-            .ilike('student_id', normalized)
-            .order('marked_at', { ascending: false }),
-        supabase
-            .from('sessions_dashboard')
-            .select('*')
-            .order('created_at', { ascending: false }),
-    ]);
-
-    const attendeeRows = (attendeesRes.data || []) as Attendee[];
-    const allSessions = (sessionsRes.data || []) as Session[];
+export function computeStudentAttendanceFromData(
+    student: RegisteredStudent | undefined,
+    attendeeRows: Attendee[],
+    allSessions: Session[]
+): StudentAttendanceOverview {
     const sessionMap = new Map<string, Session>();
     for (const s of allSessions) {
         sessionMap.set(s.id, s);
@@ -700,11 +849,14 @@ export async function getStudentAttendanceOverview(studentId: string): Promise<S
         });
     }
 
-    // 2. Closed or expired sessions created on/after student registration with no attendance entry -> Absent
+    // 2. Closed or expired targeted sessions matching this student's class/division/dept/course -> Absent
+    // Untargeted sessions (no target_* set) do NOT auto-mark unrelated students across the college absent.
     const studentRegisteredAt = student?.created_at ? new Date(student.created_at).getTime() : 0;
     const now = Date.now();
     for (const s of allSessions) {
         if (seenSessionIds.has(s.id)) continue;
+        if (!student || !hasSessionTargets(s) || !doesStudentMatchSession(student, s)) continue;
+
         const sessionCreatedMs = new Date(s.created_at).getTime();
         const isExpired = s.expires_at ? now > new Date(s.expires_at).getTime() : false;
         const isEnded = s.status !== 'active' || isExpired;
@@ -789,4 +941,26 @@ export async function getStudentAttendanceOverview(studentId: string): Promise<S
         monthlySummary,
         subjectSummary,
     };
+}
+
+export async function getStudentAttendanceOverview(studentId: string): Promise<StudentAttendanceOverview> {
+    const normalized = normalizeStudentId(studentId);
+
+    const [student, attendeesRes, sessionsRes] = await Promise.all([
+        getRegisteredStudentById(normalized),
+        supabase
+            .from('attendees')
+            .select('*')
+            .ilike('student_id', normalized)
+            .order('marked_at', { ascending: false }),
+        supabase
+            .from('sessions_dashboard')
+            .select('*')
+            .order('created_at', { ascending: false }),
+    ]);
+
+    const attendeeRows = (attendeesRes.data || []) as Attendee[];
+    const allSessions = (sessionsRes.data || []) as Session[];
+
+    return computeStudentAttendanceFromData(student, attendeeRows, allSessions);
 }

@@ -8,6 +8,8 @@ import {
     deleteSession,
     getRegisteredStudentById,
     upsertAttendanceStatusByAdmin,
+    getStudentsMatchingSession,
+    markRemainingClassStudentsAbsent,
 } from '@/lib/db';
 
 export async function GET(
@@ -23,9 +25,16 @@ export async function GET(
         session = { ...session, status: 'expired' };
     }
 
-    const attendeesList = await getAttendeesBySession(id);
+    const [attendeesList, expectedStudents] = await Promise.all([
+        getAttendeesBySession(id),
+        getStudentsMatchingSession(session),
+    ]);
 
-    return NextResponse.json({ session, attendees: attendeesList });
+    return NextResponse.json({
+        session,
+        attendees: attendeesList,
+        expectedStudents,
+    });
 }
 
 export async function PATCH(
@@ -62,7 +71,20 @@ export async function POST(
     if (session.creator_id !== user.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
     try {
-        const { studentId, status } = await request.json();
+        const body = await request.json();
+
+        if (body.action === 'mark_remaining_absent') {
+            const markedCount = await markRemainingClassStudentsAbsent(session, () => uuid());
+            if (body.closeSession) {
+                await updateSessionStatus(id, 'closed');
+            }
+            return NextResponse.json({
+                message: `Marked ${markedCount} unmarked class student(s) as Absent.`,
+                markedCount,
+            });
+        }
+
+        const { studentId, status } = body;
         if (!studentId || (status !== 'present' && status !== 'absent')) {
             return NextResponse.json({ error: 'Valid studentId and status (present/absent) are required.' }, { status: 400 });
         }

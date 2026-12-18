@@ -1,13 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
 import { getAuthUser } from '@/lib/auth';
-import { createSession, getSessionsWithCounts, updateSessionStatus } from '@/lib/db';
+import { createSession, getSessionsWithCounts, updateSessionStatus, getRegistryFilterOptions } from '@/lib/db';
 
 export async function GET() {
     const user = await getAuthUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const sessionsWithCounts = await getSessionsWithCounts(user.userId);
+    const [sessionsWithCounts, filterOptions] = await Promise.all([
+        getSessionsWithCounts(user.userId),
+        getRegistryFilterOptions(),
+    ]);
 
     const now = new Date();
     for (const session of sessionsWithCounts) {
@@ -17,7 +20,7 @@ export async function GET() {
         }
     }
 
-    return NextResponse.json({ sessions: sessionsWithCounts });
+    return NextResponse.json({ sessions: sessionsWithCounts, filterOptions });
 }
 
 export async function POST(request: NextRequest) {
@@ -25,7 +28,16 @@ export async function POST(request: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {
-        const { title, subject, description, expiresInMinutes } = await request.json();
+        const {
+            title,
+            subject,
+            description,
+            expiresInMinutes,
+            targetClass,
+            targetDivision,
+            targetDepartment,
+            targetCourse,
+        } = await request.json();
 
         if (!title) {
             return NextResponse.json({ error: 'Title is required' }, { status: 400 });
@@ -43,7 +55,13 @@ export async function POST(request: NextRequest) {
             description || '',
             user.userId,
             expiresAt,
-            subject || ''
+            subject || '',
+            {
+                targetClass: targetClass || '',
+                targetDivision: targetDivision || '',
+                targetDepartment: targetDepartment || '',
+                targetCourse: targetCourse || '',
+            }
         );
         return NextResponse.json({ session }, { status: 201 });
     } catch (error) {

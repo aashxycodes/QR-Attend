@@ -193,8 +193,8 @@ exports.markAttendance = async (req, res) => {
         // Verify student exists in central registry
         const { data: registeredStudent, error: regError } = await supabase
             .from('students_registry')
-            .select('student_id, full_name')
-            .eq('student_id', studentId)
+            .select('student_id, full_name, class_name, division, department, course')
+            .ilike('student_id', studentId)
             .maybeSingle();
 
         if (!regError && !registeredStudent) {
@@ -213,6 +213,32 @@ exports.markAttendance = async (req, res) => {
             });
         }
         const activeSession = sessionResult.session;
+
+        // Enforce target Class / Division / Department / Course if specified on the session
+        if (registeredStudent) {
+            const mismatch = (target, actual) => {
+                const t = String(target || '').trim().toLowerCase();
+                if (!t || t === 'all') return false;
+                return String(actual || '').trim().toLowerCase() !== t;
+            };
+            if (
+                mismatch(activeSession.target_class, registeredStudent.class_name) ||
+                mismatch(activeSession.target_division, registeredStudent.division) ||
+                mismatch(activeSession.target_department, registeredStudent.department) ||
+                mismatch(activeSession.target_course, registeredStudent.course)
+            ) {
+                const scopeParts = [
+                    activeSession.target_course,
+                    activeSession.target_department,
+                    activeSession.target_class,
+                    activeSession.target_division ? `Div ${activeSession.target_division}` : '',
+                ].filter(Boolean);
+                return res.status(403).json({
+                    status: 'error',
+                    message: `This session is restricted to ${scopeParts.join(' / ')}.`,
+                });
+            }
+        }
 
         // Enforce one check-in per student per session
         const { data: existingStudent } = await supabase

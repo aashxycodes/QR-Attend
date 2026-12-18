@@ -11,6 +11,10 @@ interface Session {
     title: string;
     subject?: string;
     description: string;
+    target_class?: string;
+    target_division?: string;
+    target_department?: string;
+    target_course?: string;
     status: string;
     expires_at: string | null;
     created_at: string;
@@ -24,11 +28,20 @@ interface Attendee {
     marked_at: string;
 }
 
+interface ExpectedStudent {
+    id: string;
+    student_id: string;
+    full_name: string;
+    class_name: string;
+    division: string;
+}
+
 export default function SessionDetailPage() {
     const params = useParams();
     const sessionId = params.id as string;
     const [session, setSession] = useState<Session | null>(null);
     const [attendees, setAttendees] = useState<Attendee[]>([]);
+    const [expectedStudents, setExpectedStudents] = useState<ExpectedStudent[]>([]);
     const [loading, setLoading] = useState(true);
     const [qrDataUrl, setQrDataUrl] = useState('');
     const [qrToken, setQrToken] = useState('');
@@ -56,6 +69,7 @@ export default function SessionDetailPage() {
             const data = await res.json();
             setSession(data.session);
             setAttendees(data.attendees || []);
+            setExpectedStudents(data.expectedStudents || []);
         } catch {
             router.push('/dashboard');
         } finally {
@@ -130,6 +144,7 @@ export default function SessionDetailPage() {
                     const data = await res.json();
                     setAttendees(data.attendees || []);
                     if (data.session) setSession(data.session);
+                    if (data.expectedStudents) setExpectedStudents(data.expectedStudents);
                 }
             } catch { /* ignore polling errors */ }
         }, 5000);
@@ -167,23 +182,38 @@ export default function SessionDetailPage() {
         setTimeout(() => setCopied(false), 2000);
     };
 
-    const handleAdminManualMark = async (e: React.FormEvent) => {
-        e.preventDefault();
+    const handleAdminMarkStudent = async (studentId: string, status: 'present' | 'absent') => {
         setManualMsg('');
         setManualSubmitting(true);
         try {
             const res = await fetch(`/api/sessions/${sessionId}`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ studentId: manualStudentId, status: manualStatus }),
+                body: JSON.stringify({ studentId, status }),
             });
             const data = await res.json();
             if (!res.ok) {
                 setManualMsg(data.error || 'Could not update attendance.');
                 return;
             }
-            setManualStudentId('');
-            setManualMsg('Attendance updated.');
+            setManualMsg(`Marked ${studentId.toUpperCase()} as ${status}.`);
+            fetchSession();
+        } finally {
+            setManualSubmitting(false);
+        }
+    };
+
+    const handleMarkRemainingAbsent = async () => {
+        setManualMsg('');
+        setManualSubmitting(true);
+        try {
+            const res = await fetch(`/api/sessions/${sessionId}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ action: 'mark_remaining_absent', closeSession: true }),
+            });
+            const data = await res.json();
+            setManualMsg(data.message || 'Updated remaining students.');
             fetchSession();
         } finally {
             setManualSubmitting(false);
@@ -201,6 +231,22 @@ export default function SessionDetailPage() {
 
     if (!session) return null;
 
+    const scopeParts = [
+        session.target_course,
+        session.target_department,
+        session.target_class,
+        session.target_division ? `Div ${session.target_division}` : '',
+    ].filter(Boolean);
+    const scopeLabel = scopeParts.length > 0 ? scopeParts.join(' / ') : 'Open to all students';
+
+    const attendeeStatusMap = new Map<string, Attendee>();
+    for (const a of attendees) {
+        attendeeStatusMap.set(a.student_id.trim().toUpperCase(), a);
+    }
+    const unmarkedExpected = expectedStudents.filter(
+        (s) => !attendeeStatusMap.has(s.student_id.trim().toUpperCase())
+    );
+
     return (
         <div className="page-container">
             <div className="container">
@@ -210,13 +256,26 @@ export default function SessionDetailPage() {
                             <ArrowLeft size={14} /> Sessions
                         </Link>
                         <h1 style={{ fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.02em' }}>{session.title}</h1>
-                        {session.subject && (
-                            <p style={{ color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', marginTop: 4 }}>
-                                Subject: {session.subject}
-                            </p>
-                        )}
+                        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}>
+                            {session.subject && (
+                                <span style={{ color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>
+                                    Subject: {session.subject}
+                                </span>
+                            )}
+                            <span style={{
+                                fontSize: '0.75rem',
+                                fontFamily: 'var(--font-mono)',
+                                padding: '2px 8px',
+                                borderRadius: 9999,
+                                background: 'var(--bg-surface)',
+                                border: '1px solid var(--border-primary)',
+                                color: 'var(--text-secondary)',
+                            }}>
+                                Scope: {scopeLabel}
+                            </span>
+                        </div>
                         {session.description && (
-                            <p style={{ color: 'var(--text-secondary)', marginTop: 4, fontSize: '0.9rem' }}>{session.description}</p>
+                            <p style={{ color: 'var(--text-secondary)', marginTop: 6, fontSize: '0.9rem' }}>{session.description}</p>
                         )}
                         <div style={{ display: 'flex', gap: 16, marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
                             <span className={`session-status ${session.status}`}>
@@ -234,6 +293,15 @@ export default function SessionDetailPage() {
                         </div>
                     </div>
                     <div className="detail-actions">
+                        {expectedStudents.length > 0 && unmarkedExpected.length > 0 && (
+                            <button
+                                className="btn btn-secondary btn-sm"
+                                onClick={handleMarkRemainingAbsent}
+                                disabled={manualSubmitting}
+                            >
+                                Close &amp; Mark {unmarkedExpected.length} Absent
+                            </button>
+                        )}
                         {session.status === 'active' ? (
                             <button className="btn btn-secondary btn-sm" onClick={handleCloseSession}>
                                 <Lock size={14} /> Close
@@ -331,9 +399,11 @@ export default function SessionDetailPage() {
                             )}
                         </div>
 
-                        {/* Admin Manual Status Override */}
                         <form
-                            onSubmit={handleAdminManualMark}
+                            onSubmit={(e) => {
+                                e.preventDefault();
+                                handleAdminMarkStudent(manualStudentId, manualStatus).then(() => setManualStudentId(''));
+                            }}
                             style={{
                                 display: 'flex',
                                 gap: 8,
@@ -370,7 +440,7 @@ export default function SessionDetailPage() {
                         )}
 
                         {attendees.length === 0 ? (
-                            <div className="empty-state" style={{ padding: '40px 16px' }}>
+                            <div className="empty-state" style={{ padding: '32px 16px' }}>
                                 <div className="empty-icon">
                                     <Hourglass size={28} />
                                 </div>
@@ -397,6 +467,43 @@ export default function SessionDetailPage() {
                                     );
                                 })}
                             </ul>
+                        )}
+
+                        {/* Class-Scoped Expected Roster (Pending / Unmarked) */}
+                        {unmarkedExpected.length > 0 && (
+                            <div style={{ marginTop: 24, paddingTop: 18, borderTop: '1px solid var(--border-secondary)' }}>
+                                <h3 style={{ fontSize: '0.88rem', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 10 }}>
+                                    Not Yet Checked In — {scopeLabel} ({unmarkedExpected.length})
+                                </h3>
+                                <ul className="attendee-list">
+                                    {unmarkedExpected.map((stu) => (
+                                        <li key={stu.id} className="attendee-item">
+                                            <div className="attendee-info">
+                                                <span className="attendee-name">{stu.full_name}</span>
+                                                <span className="attendee-id">{stu.student_id}</span>
+                                            </div>
+                                            <div style={{ display: 'flex', gap: 6 }}>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-secondary btn-sm"
+                                                    onClick={() => handleAdminMarkStudent(stu.student_id, 'present')}
+                                                    disabled={manualSubmitting}
+                                                >
+                                                    Present
+                                                </button>
+                                                <button
+                                                    type="button"
+                                                    className="btn btn-danger btn-sm"
+                                                    onClick={() => handleAdminMarkStudent(stu.student_id, 'absent')}
+                                                    disabled={manualSubmitting}
+                                                >
+                                                    Absent
+                                                </button>
+                                            </div>
+                                        </li>
+                                    ))}
+                                </ul>
+                            </div>
                         )}
                     </div>
                 </div>

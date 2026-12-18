@@ -28,6 +28,10 @@ CREATE TABLE IF NOT EXISTS sessions_dashboard (
   title text NOT NULL,
   subject text DEFAULT '',
   description text DEFAULT '',
+  target_class text DEFAULT '',
+  target_division text DEFAULT '',
+  target_department text DEFAULT '',
+  target_course text DEFAULT '',
   creator_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status text NOT NULL DEFAULT 'active',
   expires_at timestamptz,
@@ -35,7 +39,11 @@ CREATE TABLE IF NOT EXISTS sessions_dashboard (
 );
 
 ALTER TABLE sessions_dashboard
-  ADD COLUMN IF NOT EXISTS subject text DEFAULT '';
+  ADD COLUMN IF NOT EXISTS subject text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS target_class text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS target_division text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS target_department text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS target_course text DEFAULT '';
 ```
 
 ### 3. Central Pre-Registered Student Registry (Admin-managed)

@@ -24,6 +24,10 @@ interface StudentRow {
     course: string;
     email?: string;
     has_account: boolean;
+    total_classes: number;
+    total_present: number;
+    total_absent: number;
+    attendance_percentage: number;
     created_at: string;
 }
 
@@ -35,7 +39,6 @@ function parseCsvStudents(csvText: string) {
 
     if (lines.length === 0) return [];
 
-    // Skip header row if first cell looks like studentId/student_id
     const firstCols = lines[0].split(',').map((c) => c.trim().toLowerCase());
     const startIdx = firstCols[0].includes('student') ? 1 : 0;
 
@@ -58,9 +61,9 @@ export default function AdminStudentsPage() {
     const [students, setStudents] = useState<StudentRow[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
+    const [attendanceFilter, setAttendanceFilter] = useState<'all' | 'low'>('all');
     const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-    // Add / Edit modal
     const [showAddModal, setShowAddModal] = useState(false);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [formStudentId, setFormStudentId] = useState('');
@@ -72,12 +75,10 @@ export default function AdminStudentsPage() {
     const [formEmail, setFormEmail] = useState('');
     const [saving, setSaving] = useState(false);
 
-    // Bulk CSV modal
     const [showBulkModal, setShowBulkModal] = useState(false);
     const [csvText, setCsvText] = useState('');
     const [importing, setImporting] = useState(false);
 
-    // Generated Reset Code modal
     const [resetResult, setResetResult] = useState<{ studentId: string; resetCode: string } | null>(null);
 
     const showToast = (type: 'success' | 'error', message: string) => {
@@ -224,12 +225,19 @@ export default function AdminStudentsPage() {
         setResetResult({ studentId: data.studentId, resetCode: data.resetCode });
     };
 
+    const lowAttendanceCount = students.filter((s) => s.total_classes > 0 && s.attendance_percentage < 75).length;
+
     const filtered = students.filter((s) => {
+        if (attendanceFilter === 'low' && !(s.total_classes > 0 && s.attendance_percentage < 75)) {
+            return false;
+        }
         const q = searchQuery.trim().toLowerCase();
         if (!q) return true;
         return (
             s.student_id.toLowerCase().includes(q) ||
             s.full_name.toLowerCase().includes(q) ||
+            s.class_name.toLowerCase().includes(q) ||
+            s.division.toLowerCase().includes(q) ||
             s.department.toLowerCase().includes(q) ||
             s.course.toLowerCase().includes(q)
         );
@@ -251,7 +259,7 @@ export default function AdminStudentsPage() {
                     <div>
                         <h1>Central Student Registry</h1>
                         <p className="dashboard-user-meta">
-                            {students.length} pre-registered students ({students.filter((s) => s.has_account).length} portal accounts activated)
+                            {students.length} registered students / {students.filter((s) => s.has_account).length} portal accounts / {lowAttendanceCount} below 75%
                         </p>
                     </div>
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -266,20 +274,36 @@ export default function AdminStudentsPage() {
                     </div>
                 </div>
 
-                {/* Search */}
-                <div className="glass-card mb-32" style={{ padding: 14 }}>
-                    <div style={{ position: 'relative' }}>
+                {/* Search & Attendance Filter */}
+                <div className="glass-card mb-32" style={{ padding: 14, display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <div style={{ position: 'relative', flex: 1, minWidth: 240 }}>
                         <span style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--text-muted)', display: 'inline-flex' }}>
                             <Search size={16} />
                         </span>
                         <input
                             type="text"
                             className="input"
-                            placeholder="Search by Student ID, Full Name, Course, or Department..."
+                            placeholder="Search by Student ID, Name, Class, Course, or Department..."
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                             style={{ paddingLeft: 38 }}
                         />
+                    </div>
+                    <div style={{ display: 'flex', gap: 8 }}>
+                        <button
+                            type="button"
+                            className={`btn btn-sm ${attendanceFilter === 'all' ? 'btn-primary' : 'btn-secondary'}`}
+                            onClick={() => setAttendanceFilter('all')}
+                        >
+                            All ({students.length})
+                        </button>
+                        <button
+                            type="button"
+                            className={`btn btn-sm ${attendanceFilter === 'low' ? 'btn-danger' : 'btn-secondary'}`}
+                            onClick={() => setAttendanceFilter('low')}
+                        >
+                            Below 75% ({lowAttendanceCount})
+                        </button>
                     </div>
                 </div>
 
@@ -287,7 +311,7 @@ export default function AdminStudentsPage() {
                     <div className="empty-state">
                         <div className="empty-icon"><Users size={36} /></div>
                         <h3>No student records found</h3>
-                        <p>Add students manually or import a CSV roster so students can activate their portal accounts.</p>
+                        <p>Add students manually, import a CSV roster, or clear your search filter.</p>
                     </div>
                 ) : (
                     <div className="data-table-wrap">
@@ -298,69 +322,98 @@ export default function AdminStudentsPage() {
                                     <th>Full Name</th>
                                     <th>Class / Div</th>
                                     <th>Course &amp; Dept</th>
+                                    <th>Attendance %</th>
                                     <th>Portal Account</th>
                                     <th style={{ textAlign: 'right' }}>Actions</th>
                                 </tr>
                             </thead>
                             <tbody>
-                                {filtered.map((s) => (
-                                    <tr key={s.id}>
-                                        <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--accent-primary)' }}>
-                                            {s.student_id}
-                                        </td>
-                                        <td style={{ fontWeight: 500 }}>
-                                            <div>{s.full_name}</div>
-                                            {s.email && <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{s.email}</div>}
-                                        </td>
-                                        <td>{s.class_name} / {s.division}</td>
-                                        <td>
-                                            <div>{s.course}</div>
-                                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{s.department}</div>
-                                        </td>
-                                        <td>
-                                            <span className={`status-badge ${s.has_account ? 'present' : 'expired'}`}>
-                                                {s.has_account ? 'Activated' : 'Pending'}
-                                            </span>
-                                        </td>
-                                        <td style={{ textAlign: 'right' }}>
-                                            <div style={{ display: 'inline-flex', gap: 6 }}>
-                                                {s.has_account && (
+                                {filtered.map((s) => {
+                                    const hasClasses = s.total_classes > 0;
+                                    const isLow = hasClasses && s.attendance_percentage < 75;
+                                    return (
+                                        <tr key={s.id}>
+                                            <td style={{ fontFamily: 'var(--font-mono)', fontWeight: 600, color: 'var(--accent-primary)' }}>
+                                                {s.student_id}
+                                            </td>
+                                            <td style={{ fontWeight: 500 }}>
+                                                <div>{s.full_name}</div>
+                                                {s.email && <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{s.email}</div>}
+                                            </td>
+                                            <td>{s.class_name} / {s.division}</td>
+                                            <td>
+                                                <div>{s.course}</div>
+                                                <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{s.department}</div>
+                                            </td>
+                                            <td style={{ minWidth: 145 }}>
+                                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 8 }}>
+                                                    <span style={{
+                                                        fontFamily: 'var(--font-mono)',
+                                                        fontWeight: 700,
+                                                        fontSize: '0.88rem',
+                                                        color: !hasClasses
+                                                            ? 'var(--text-muted)'
+                                                            : isLow
+                                                                ? 'var(--accent-danger)'
+                                                                : 'var(--accent-primary)',
+                                                    }}>
+                                                        {hasClasses ? `${s.attendance_percentage}%` : '0%'}
+                                                    </span>
+                                                    <span style={{ fontFamily: 'var(--font-mono)', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                                                        {s.total_present}/{s.total_classes}
+                                                    </span>
+                                                </div>
+                                                <div className="progress-track" style={{ marginTop: 5, height: 6 }}>
+                                                    <div
+                                                        className={`progress-fill ${isLow ? 'danger' : ''}`}
+                                                        style={{ width: `${Math.min(100, s.attendance_percentage)}%` }}
+                                                    />
+                                                </div>
+                                            </td>
+                                            <td>
+                                                <span className={`status-badge ${s.has_account ? 'present' : 'expired'}`}>
+                                                    {s.has_account ? 'Activated' : 'Pending'}
+                                                </span>
+                                            </td>
+                                            <td style={{ textAlign: 'right' }}>
+                                                <div style={{ display: 'inline-flex', gap: 6 }}>
+                                                    {s.has_account && (
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-secondary btn-sm"
+                                                            title="Generate 15-min password reset code"
+                                                            onClick={() => handleGenerateResetCode(s.student_id)}
+                                                        >
+                                                            <Key size={13} />
+                                                        </button>
+                                                    )}
                                                     <button
                                                         type="button"
                                                         className="btn btn-secondary btn-sm"
-                                                        title="Generate 15-min password reset code"
-                                                        onClick={() => handleGenerateResetCode(s.student_id)}
+                                                        title="Edit student"
+                                                        onClick={() => openEditModal(s)}
                                                     >
-                                                        <Key size={13} />
+                                                        <Edit size={13} />
                                                     </button>
-                                                )}
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-secondary btn-sm"
-                                                    title="Edit student"
-                                                    onClick={() => openEditModal(s)}
-                                                >
-                                                    <Edit size={13} />
-                                                </button>
-                                                <button
-                                                    type="button"
-                                                    className="btn btn-danger btn-sm"
-                                                    title="Delete student"
-                                                    onClick={() => handleDelete(s.student_id)}
-                                                >
-                                                    <Trash2 size={13} />
-                                                </button>
-                                            </div>
-                                        </td>
-                                    </tr>
-                                ))}
+                                                    <button
+                                                        type="button"
+                                                        className="btn btn-danger btn-sm"
+                                                        title="Delete student"
+                                                        onClick={() => handleDelete(s.student_id)}
+                                                    >
+                                                        <Trash2 size={13} />
+                                                    </button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    );
+                                })}
                             </tbody>
                         </table>
                     </div>
                 )}
             </div>
 
-            {/* Add / Edit Student Modal */}
             {showAddModal && (
                 <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setShowAddModal(false); }}>
                     <div className="modal">
@@ -464,7 +517,6 @@ export default function AdminStudentsPage() {
                 </div>
             )}
 
-            {/* Bulk CSV Import Modal */}
             {showBulkModal && (
                 <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setShowBulkModal(false); }}>
                     <div className="modal" style={{ maxWidth: 560 }}>
@@ -501,7 +553,6 @@ export default function AdminStudentsPage() {
                 </div>
             )}
 
-            {/* Reset Code Modal */}
             {resetResult && (
                 <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setResetResult(null); }}>
                     <div className="modal">
