@@ -100,3 +100,15 @@ WHERE device_hash IS NOT NULL;
 
 CREATE INDEX IF NOT EXISTS idx_attendees_student_id ON attendees (student_id);
 ```
+
+### 6. Fix Row Level Security (RLS) for Server-Side Access
+Because the Next.js API routes and Express backend authenticate users with your app's own JWTs (not Supabase Auth), Supabase blocks requests using the `anon` key if RLS is turned on without policies.
+
+Run this in **Supabase SQL Editor** to disable RLS on these tables (or set `SUPABASE_SERVICE_ROLE_KEY` in your Vercel & Render server environment variables):
+```sql
+ALTER TABLE users DISABLE ROW LEVEL SECURITY;
+ALTER TABLE sessions_dashboard DISABLE ROW LEVEL SECURITY;
+ALTER TABLE students_registry DISABLE ROW LEVEL SECURITY;
+ALTER TABLE student_accounts DISABLE ROW LEVEL SECURITY;
+ALTER TABLE attendees DISABLE ROW LEVEL SECURITY;
+```
