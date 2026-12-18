@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useParams } from 'next/navigation';
 import Link from 'next/link';
+import { ClipboardCheck, CircleCheck, XCircle, AlertTriangle, Home, Check } from '../../components/Icons';
 
 interface SessionInfo {
     id: string;
@@ -45,7 +46,6 @@ export default function AttendPage() {
         try {
             const API_URL = process.env.NEXT_PUBLIC_SECURE_API_URL || 'http://localhost:5000';
 
-            // Generate basic frontend fingerprint
             const rawFingerprint = navigator.userAgent + (window.screen ? window.screen.width : '');
             const deviceFingerprint = btoa(rawFingerprint);
 
@@ -60,18 +60,17 @@ export default function AttendPage() {
                 }),
             });
 
-            // Parse response body safely whether success or error
             const data = await res.json().catch(() => ({}));
 
             if (!res.ok) {
-                setError(data.message || data.error || 'Failed to mark attendance. Session may be invalid or you already scanned it.');
-                return; // Stop execution, do NOT set success
+                setError(data.message || data.error || 'Failed to mark attendance. Session may be invalid or already submitted.');
+                return;
             }
 
             setSuccess(true);
         } catch (err) {
             console.error(err);
-            setError('Network error. Ensure you are connected and the session is active.');
+            setError('Network error. Verify your connection and session status.');
         } finally {
             setSubmitting(false);
         }
@@ -89,14 +88,17 @@ export default function AttendPage() {
     if (!session) {
         return (
             <div className="attend-page">
-                <div className="attend-card text-center">
-                    <div style={{ fontSize: '3.5rem', marginBottom: 18, animation: 'float 4s ease-in-out infinite' }}>❌</div>
-                    <h1>Session Not Found</h1>
-                    <p style={{ color: 'var(--text-secondary)', marginTop: 10, lineHeight: 1.6 }}>
-                        This attendance session does not exist or has been deleted.
+                <div className="attend-card">
+                    <div style={{ color: 'var(--accent-danger)', marginBottom: 16 }}>
+                        <XCircle size={32} />
+                    </div>
+                    <h1>Session not found</h1>
+                    <p style={{ color: 'var(--text-secondary)', marginTop: 8, fontSize: '0.9rem' }}>
+                        This attendance session does not exist or has been removed.
                     </p>
-                    <Link href="/" className="btn btn-primary mt-24" style={{ display: 'inline-flex' }}>
-                        🏠 Go Home
+                    <Link href="/" className="btn btn-secondary mt-24">
+                        <Home size={15} />
+                        Go Home
                     </Link>
                 </div>
             </div>
@@ -106,28 +108,20 @@ export default function AttendPage() {
     if (success) {
         return (
             <div className="attend-page">
-                <div className="attend-card text-center">
-                    <div style={{
-                        fontSize: '4.5rem',
-                        marginBottom: 18,
-                        animation: 'scaleIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1) both',
-                    }}>✅</div>
-                    <h1 style={{ color: 'var(--accent-success)', fontSize: '1.6rem' }}>Attendance Marked!</h1>
-                    <p style={{ color: 'var(--text-secondary)', marginTop: 10, fontSize: '1.02rem', lineHeight: 1.6 }}>
-                        Your attendance for <strong style={{ color: 'var(--text-primary)' }}>{session.title}</strong> has been recorded successfully.
+                <div className="attend-card">
+                    <div style={{ color: 'var(--accent-success)', marginBottom: 16 }}>
+                        <CircleCheck size={32} />
+                    </div>
+                    <h1>Attendance recorded</h1>
+                    <p style={{ color: 'var(--text-secondary)', marginTop: 6, fontSize: '0.9375rem' }}>
+                        {session.title}
                     </p>
-                    <div style={{
-                        marginTop: 28,
-                        padding: 20,
-                        background: 'rgba(0, 229, 184, 0.04)',
-                        borderRadius: 'var(--radius-lg)',
-                        border: '1px solid rgba(0, 229, 184, 0.15)',
-                    }}>
-                        <p style={{ fontSize: '0.95rem', color: 'var(--text-primary)', fontWeight: 600 }}>
+                    <div className="attend-receipt">
+                        <p style={{ fontSize: '0.9375rem', color: 'var(--text-primary)', fontWeight: 600 }}>
                             {studentName}
                         </p>
-                        <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>
-                            ID: {studentId} • {new Date().toLocaleString()}
+                        <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>
+                            ID: {studentId} / {new Date().toLocaleString()}
                         </p>
                     </div>
                 </div>
@@ -138,31 +132,39 @@ export default function AttendPage() {
     return (
         <div className="attend-page">
             <div className="attend-card">
-                <div style={{ textAlign: 'center', marginBottom: 28 }}>
-                    <Link href="/" className="navbar-brand" style={{ justifyContent: 'center', display: 'flex', marginBottom: 24 }}>
-                        <span className="brand-icon">📋</span>
-                        <span>AttendX</span>
+                <div style={{ marginBottom: 28 }}>
+                    <Link href="/" className="navbar-brand" style={{ marginBottom: 24, display: 'inline-flex' }}>
+                        <span className="brand-icon"><ClipboardCheck size={15} color="#fff" /></span>
+                        <span className="brand-name">Attend<span className="brand-accent">X</span></span>
                     </Link>
-                    <h1>Mark Attendance</h1>
+                    <h1>Mark attendance</h1>
                     <p className="session-title">{session.title}</p>
                     {session.description && (
-                        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6 }}>{session.description}</p>
+                        <p style={{ color: 'var(--text-secondary)', fontSize: '0.875rem', marginTop: 6 }}>
+                            {session.description}
+                        </p>
                     )}
                 </div>
 
                 {session.status !== 'active' && (
-                    <div className="alert alert-error" style={{ textAlign: 'center', justifyContent: 'center' }}>
-                        ⚠️ This session is no longer accepting attendance.
+                    <div className="alert alert-error">
+                        <span className="alert-icon"><AlertTriangle size={16} /></span>
+                        This session is closed and no longer accepting check-ins.
                     </div>
                 )}
 
                 {session.status === 'active' && (
                     <>
-                        {error && <div className="alert alert-error">⚠️ {error}</div>}
+                        {error && (
+                            <div className="alert alert-error">
+                                <span className="alert-icon"><AlertTriangle size={16} /></span>
+                                {error}
+                            </div>
+                        )}
 
                         <form onSubmit={handleSubmit}>
                             <div className="input-group">
-                                <label htmlFor="student-name">Your Name</label>
+                                <label htmlFor="student-name">Full name</label>
                                 <input
                                     id="student-name"
                                     className="input"
@@ -174,8 +176,8 @@ export default function AttendPage() {
                                     autoFocus
                                 />
                             </div>
-                            <div className="input-group" style={{ marginTop: 18 }}>
-                                <label htmlFor="student-id">Student ID / Roll Number</label>
+                            <div className="input-group">
+                                <label htmlFor="student-id">Student ID</label>
                                 <input
                                     id="student-id"
                                     className="input"
@@ -189,15 +191,20 @@ export default function AttendPage() {
                             <button
                                 type="submit"
                                 className="btn btn-primary w-full"
-                                style={{ marginTop: 28 }}
+                                style={{ marginTop: 24 }}
                                 disabled={submitting}
                             >
                                 {submitting ? (
                                     <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                        <span className="spinner" style={{ width: '18px', height: '18px', borderWidth: '2px' }} />
-                                        Marking Attendance...
+                                        <span className="spinner" style={{ width: '16px', height: '16px', borderWidth: '2px' }} />
+                                        Submitting...
                                     </span>
-                                ) : '✅ Mark My Attendance'}
+                                ) : (
+                                    <>
+                                        <Check size={16} />
+                                        Mark Attendance
+                                    </>
+                                )}
                             </button>
                         </form>
                     </>

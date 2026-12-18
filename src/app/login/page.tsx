@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { GoogleLogin } from '@react-oauth/google';
+import { ClipboardCheck, Eye, EyeOff, ArrowRight, AlertTriangle } from '../components/Icons';
 
 export default function LoginPage() {
     const [isRegister, setIsRegister] = useState(false);
@@ -22,9 +23,7 @@ export default function LoginPage() {
 
         try {
             const endpoint = isRegister ? '/api/auth/register' : '/api/auth/login';
-            const body = isRegister
-                ? { name, email, password }
-                : { email, password };
+            const body = isRegister ? { name, email, password } : { email, password };
 
             const res = await fetch(endpoint, {
                 method: 'POST',
@@ -47,7 +46,7 @@ export default function LoginPage() {
         }
     };
 
-    const handleGoogleSuccess = async (credentialResponse: any) => {
+    const handleGoogleSuccess = async (credentialResponse: { credential?: string }) => {
         setError('');
         setLoading(true);
         try {
@@ -75,19 +74,22 @@ export default function LoginPage() {
     return (
         <div className="auth-page">
             <div className="auth-card">
-                <Link href="/" className="navbar-brand" style={{ marginBottom: 36, display: 'flex', justifyContent: 'center' }}>
-                    <span className="brand-icon">📋</span>
-                    <span>AttendX</span>
+                <Link href="/" className="navbar-brand" style={{ marginBottom: 32, display: 'inline-flex' }}>
+                    <span className="brand-icon"><ClipboardCheck size={15} color="#fff" /></span>
+                    <span className="brand-name">Attend<span className="brand-accent">X</span></span>
                 </Link>
 
-                <h1 style={{ textAlign: 'center' }}>{isRegister ? 'Create Account' : 'Welcome Back'}</h1>
-                <p className="auth-subtitle" style={{ textAlign: 'center' }}>
-                    {isRegister
-                        ? 'Sign up to start tracking attendance'
-                        : 'Sign in to your dashboard'}
+                <h1>{isRegister ? 'Create account' : 'Sign in'}</h1>
+                <p className="auth-subtitle">
+                    {isRegister ? 'Register a teacher account' : 'Access your sessions and roster'}
                 </p>
 
-                {error && <div className="alert alert-error">⚠️ {error}</div>}
+                {error && (
+                    <div className="alert alert-error">
+                        <span className="alert-icon"><AlertTriangle size={16} /></span>
+                        {error}
+                    </div>
+                )}
 
                 <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '8px' }}>
                     <GoogleLogin
@@ -96,23 +98,23 @@ export default function LoginPage() {
                         theme="outline"
                         size="large"
                         width="100%"
-                        text={isRegister ? "signup_with" : "signin_with"}
+                        text={isRegister ? 'signup_with' : 'signin_with'}
                     />
                 </div>
 
                 <div className="auth-divider">
-                    <span>Or continue with email</span>
+                    <span>or</span>
                 </div>
 
                 <form onSubmit={handleSubmit}>
                     {isRegister && (
                         <div className="input-group">
-                            <label htmlFor="name">Full Name</label>
+                            <label htmlFor="name">Full name</label>
                             <input
                                 id="name"
                                 className="input"
                                 type="text"
-                                placeholder="John Doe"
+                                placeholder="Alex Morgan"
                                 value={name}
                                 onChange={(e) => setName(e.target.value)}
                                 required
@@ -120,7 +122,7 @@ export default function LoginPage() {
                         </div>
                     )}
                     <div className="input-group">
-                        <label htmlFor="email">Email Address</label>
+                        <label htmlFor="email">Email</label>
                         <input
                             id="email"
                             className="input"
@@ -138,65 +140,66 @@ export default function LoginPage() {
                                 id="password"
                                 className="input"
                                 type={showPassword ? 'text' : 'password'}
-                                placeholder="••••••••"
+                                placeholder="Minimum 6 characters"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 required
                                 minLength={6}
-                                style={{ width: '100%', paddingRight: '48px' }}
+                                style={{ paddingRight: '44px' }}
                             />
                             <button
                                 type="button"
                                 onClick={() => setShowPassword(!showPassword)}
                                 style={{
                                     position: 'absolute',
-                                    right: '14px',
+                                    right: '10px',
                                     top: '50%',
                                     transform: 'translateY(-50%)',
                                     background: 'none',
                                     border: 'none',
                                     color: 'var(--text-muted)',
                                     cursor: 'pointer',
-                                    fontSize: '1.1rem',
                                     padding: '4px',
-                                    transition: 'color 0.2s',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
                                 }}
-                                onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--text-primary)')}
-                                onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--text-muted)')}
                                 aria-label={showPassword ? 'Hide password' : 'Show password'}
                             >
-                                {showPassword ? '🙈' : '👁️'}
+                                {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                             </button>
                         </div>
                     </div>
-                    <button type="submit" className="btn btn-primary w-full" disabled={loading} style={{ marginTop: '4px' }}>
+                    <button type="submit" className="btn btn-primary w-full" disabled={loading} style={{ marginTop: '20px' }}>
                         {loading ? (
                             <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                                <span className="spinner" style={{ width: '18px', height: '18px', borderWidth: '2px' }} />
+                                <span className="spinner" style={{ width: '16px', height: '16px', borderWidth: '2px' }} />
                                 Please wait...
                             </span>
-                        ) : isRegister ? '🚀 Create Account' : '🔓 Sign In'}
+                        ) : (
+                            <>
+                                {isRegister ? 'Create account' : 'Sign in'}
+                                <span className="btn-icon"><ArrowRight size={15} /></span>
+                            </>
+                        )}
                     </button>
                 </form>
 
                 <div className="auth-toggle">
-                    {isRegister ? 'Already have an account?' : "Don't have an account?"}{' '}
+                    {isRegister ? 'Already registered?' : 'No account yet?'}{' '}
                     <button
+                        type="button"
                         onClick={() => { setIsRegister(!isRegister); setError(''); }}
                         style={{
                             background: 'none',
                             border: 'none',
-                            color: 'var(--accent-primary-light)',
+                            color: 'var(--accent-primary)',
                             cursor: 'pointer',
                             fontFamily: 'var(--font-primary)',
-                            fontWeight: 700,
-                            fontSize: '0.92rem',
-                            transition: 'color 0.2s',
+                            fontWeight: 500,
+                            fontSize: '0.875rem',
                         }}
-                        onMouseEnter={(e) => (e.currentTarget.style.color = 'var(--accent-secondary)')}
-                        onMouseLeave={(e) => (e.currentTarget.style.color = 'var(--accent-primary-light)')}
                     >
-                        {isRegister ? 'Sign In' : 'Sign Up'}
+                        {isRegister ? 'Sign in' : 'Create account'}
                     </button>
                 </div>
             </div>

@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import { TrendingUp, PieChart, Users } from '@/app/components/Icons';
 import {
     Chart as ChartJS,
     CategoryScale,
@@ -68,11 +68,6 @@ export default function AnalyticsPage() {
         })();
     }, [router]);
 
-    const handleLogout = async () => {
-        await fetch('/api/auth/logout', { method: 'POST' });
-        router.push('/');
-    };
-
     if (loading) {
         return (
             <div className="loading-container">
@@ -92,12 +87,12 @@ export default function AnalyticsPage() {
         },
         scales: {
             x: {
-                grid: { color: 'rgba(255,255,255,0.04)' },
-                ticks: { color: '#9d9db8', font: { family: 'Outfit' } },
+                grid: { color: 'rgba(255,255,255,0.05)' },
+                ticks: { color: '#a1a1aa', font: { family: 'Inter, sans-serif' } },
             },
             y: {
-                grid: { color: 'rgba(255,255,255,0.04)' },
-                ticks: { color: '#9d9db8', font: { family: 'Outfit' } },
+                grid: { color: 'rgba(255,255,255,0.05)' },
+                ticks: { color: '#a1a1aa', font: { family: 'Inter, sans-serif' } },
                 beginAtZero: true,
             },
         },
@@ -111,15 +106,15 @@ export default function AnalyticsPage() {
         datasets: [{
             label: 'Check-ins',
             data: data.dailyTrend.map(d => d.count),
-            borderColor: '#7c6aff',
-            backgroundColor: 'rgba(124, 106, 255, 0.08)',
+            borderColor: '#3b82f6',
+            backgroundColor: 'rgba(59, 130, 246, 0.1)',
             fill: true,
-            tension: 0.4,
-            pointRadius: 5,
-            pointBackgroundColor: '#7c6aff',
-            pointBorderColor: '#0d0d1a',
+            tension: 0.35,
+            pointRadius: 4,
+            pointBackgroundColor: '#3b82f6',
+            pointBorderColor: '#09090b',
             pointBorderWidth: 2,
-            pointHoverRadius: 7,
+            pointHoverRadius: 6,
         }],
     };
 
@@ -128,109 +123,114 @@ export default function AnalyticsPage() {
         datasets: [{
             label: 'Attendees',
             data: data.sessions.slice(0, 10).map(s => s.attendeeCount),
-            backgroundColor: data.sessions.slice(0, 10).map((_, i) =>
-                `hsla(${250 + i * 12}, 75%, 68%, 0.75)`
-            ),
-            borderRadius: 10,
+            backgroundColor: '#2563eb',
+            hoverBackgroundColor: '#3b82f6',
+            borderRadius: 4,
             borderSkipped: false,
         }],
     };
 
     const activeCount = data.sessions.filter(s => s.status === 'active').length;
-    const closedCount = data.sessions.filter(s => s.status === 'closed').length;
+    const closedCount = data.sessions.filter(s => s.status !== 'active').length;
     const doughnutData = {
-        labels: ['Active', 'Closed'],
+        labels: ['Active', 'Closed / Expired'],
         datasets: [{
             data: [activeCount, closedCount],
-            backgroundColor: ['rgba(0, 229, 184, 0.8)', 'rgba(255, 92, 106, 0.8)'],
+            backgroundColor: ['#4ade80', '#52525b'],
             borderWidth: 0,
-            hoverOffset: 8,
+            hoverOffset: 4,
         }],
     };
 
     return (
         <div className="page-container">
-                <div className="container">
-                    <div className="dashboard-header">
-                        <div>
-                            <h1>📊 Analytics</h1>
-                            <p style={{ color: 'var(--text-secondary)', marginTop: 6, fontSize: '0.95rem' }}>Track attendance trends and insights</p>
-                        </div>
-                    </div>
+            <div className="container">
+                <div className="dashboard-header">
+                    <h1>Analytics</h1>
+                </div>
 
-                    {/* Overview stats */}
-                    <div className="grid-4 mb-32">
-                        <div className="stats-card">
-                            <div className="stats-value">{data.overview.totalSessions}</div>
-                            <div className="stats-label">Total Sessions</div>
-                        </div>
-                        <div className="stats-card">
-                            <div className="stats-value">{data.overview.totalAttendees}</div>
-                            <div className="stats-label">Total Check-ins</div>
-                        </div>
-                        <div className="stats-card">
-                            <div className="stats-value">{data.overview.activeSessions}</div>
-                            <div className="stats-label">Active Sessions</div>
-                        </div>
-                        <div className="stats-card">
-                            <div className="stats-value">{data.overview.avgAttendance}</div>
-                            <div className="stats-label">Avg Attendance</div>
-                        </div>
+                {/* Hairline Metric Strip */}
+                <div className="metric-strip mb-32">
+                    <div className="metric-cell">
+                        <div className="metric-value">{data.overview.totalSessions}</div>
+                        <div className="metric-label">Total sessions</div>
                     </div>
-
-                    {/* Charts */}
-                    <div className="grid-2 mb-32">
-                        <div className="chart-container">
-                            <h3>📈 Daily Attendance Trend</h3>
-                            <div style={{ height: 300 }}>
-                                {data.dailyTrend.length > 0 ? (
-                                    <Line data={lineData} options={chartOptions} />
-                                ) : (
-                                    <div className="empty-state" style={{ padding: 32 }}>
-                                        <p>No attendance data yet. Create sessions and start tracking!</p>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
-                        <div className="chart-container">
-                            <h3>📊 Session Status</h3>
-                            <div style={{ height: 300, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                                {data.sessions.length > 0 ? (
-                                    <Doughnut
-                                        data={doughnutData}
-                                        options={{
-                                            responsive: true,
-                                            maintainAspectRatio: false,
-                                            plugins: {
-                                                legend: {
-                                                    position: 'bottom',
-                                                    labels: { color: '#9d9db8', font: { family: 'Outfit' }, padding: 24 },
-                                                },
-                                            },
-                                        }}
-                                    />
-                                ) : (
-                                    <div className="empty-state" style={{ padding: 32 }}>
-                                        <p>No sessions created yet.</p>
-                                    </div>
-                                )}
-                            </div>
-                        </div>
+                    <div className="metric-cell">
+                        <div className="metric-value">{data.overview.totalAttendees}</div>
+                        <div className="metric-label">Total check-ins</div>
                     </div>
+                    <div className="metric-cell">
+                        <div className="metric-value">{data.overview.activeSessions}</div>
+                        <div className="metric-label">Active sessions</div>
+                    </div>
+                    <div className="metric-cell">
+                        <div className="metric-value">{data.overview.avgAttendance}</div>
+                        <div className="metric-label">Avg attendance</div>
+                    </div>
+                </div>
 
-                    <div className="chart-container mb-32">
-                        <h3>👥 Attendees per Session</h3>
-                        <div style={{ height: 350 }}>
-                            {data.sessions.length > 0 ? (
-                                <Bar data={barData} options={chartOptions} />
+                {/* Charts */}
+                <div className="grid-2 mb-32" style={{ gap: '36px' }}>
+                    <div className="chart-panel">
+                        <h3>
+                            <span className="chart-icon"><TrendingUp size={16} /></span>
+                            Daily check-ins
+                        </h3>
+                        <div style={{ height: 280 }}>
+                            {data.dailyTrend.length > 0 ? (
+                                <Line data={lineData} options={chartOptions} />
                             ) : (
-                                <div className="empty-state" style={{ padding: 32 }}>
-                                    <p>No session data available yet.</p>
+                                <div className="empty-state" style={{ padding: 32, borderBottom: 'none' }}>
+                                    <p>No check-in history yet.</p>
+                                </div>
+                            )}
+                        </div>
+                    </div>
+                    <div className="chart-panel">
+                        <h3>
+                            <span className="chart-icon"><PieChart size={16} /></span>
+                            Session status
+                        </h3>
+                        <div style={{ height: 280, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                            {data.sessions.length > 0 ? (
+                                <Doughnut
+                                    data={doughnutData}
+                                    options={{
+                                        responsive: true,
+                                        maintainAspectRatio: false,
+                                        plugins: {
+                                            legend: {
+                                                position: 'bottom',
+                                                labels: { color: '#a1a1aa', font: { family: 'Inter, sans-serif' }, padding: 20 },
+                                            },
+                                        },
+                                    }}
+                                />
+                            ) : (
+                                <div className="empty-state" style={{ padding: 32, borderBottom: 'none' }}>
+                                    <p>No sessions created yet.</p>
                                 </div>
                             )}
                         </div>
                     </div>
                 </div>
+
+                <div className="chart-panel">
+                    <h3>
+                        <span className="chart-icon"><Users size={16} /></span>
+                        Attendees by session
+                    </h3>
+                    <div style={{ height: 320 }}>
+                        {data.sessions.length > 0 ? (
+                            <Bar data={barData} options={chartOptions} />
+                        ) : (
+                            <div className="empty-state" style={{ padding: 32, borderBottom: 'none' }}>
+                                <p>No session data yet.</p>
+                            </div>
+                        )}
+                    </div>
+                </div>
             </div>
+        </div>
     );
 }

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { Plus, Users, Calendar, Inbox, ArrowRight } from '@/app/components/Icons';
 
 interface Session {
     id: string;
@@ -56,11 +57,6 @@ export default function DashboardPage() {
 
     useEffect(() => { fetchData(); }, [fetchData]);
 
-    const handleLogout = async () => {
-        await fetch('/api/auth/logout', { method: 'POST' });
-        router.push('/');
-    };
-
     const handleCreateSession = async (e: React.FormEvent) => {
         e.preventDefault();
         setCreating(true);
@@ -104,65 +100,77 @@ export default function DashboardPage() {
                 <div className="container">
                     <div className="dashboard-header">
                         <div>
-                            <h1>Welcome, {user?.name} 👋</h1>
-                            <p style={{ color: 'var(--text-secondary)', marginTop: 6, fontSize: '0.95rem' }}>Manage your attendance sessions</p>
+                            <h1>Sessions</h1>
+                            {user?.name && <p className="dashboard-user-meta">{user.name}</p>}
                         </div>
                         <button className="btn btn-primary" onClick={() => setShowModal(true)}>
-                            ➕ New Session
+                            <span className="btn-icon"><Plus size={16} /></span>
+                            New Session
                         </button>
                     </div>
 
-                    {/* Stats */}
-                    <div className="grid-4 mb-32">
-                        <div className="stats-card">
-                            <div className="stats-value">{sessions.length}</div>
-                            <div className="stats-label">Total Sessions</div>
+                    {/* Hairline Metric Strip */}
+                    <div className="metric-strip mb-32">
+                        <div className="metric-cell">
+                            <div className="metric-value">{sessions.length}</div>
+                            <div className="metric-label">Total sessions</div>
                         </div>
-                        <div className="stats-card">
-                            <div className="stats-value">{activeSessions.length}</div>
-                            <div className="stats-label">Active Sessions</div>
+                        <div className="metric-cell">
+                            <div className="metric-value">{activeSessions.length}</div>
+                            <div className="metric-label">Active</div>
                         </div>
-                        <div className="stats-card">
-                            <div className="stats-value">{totalAttendees}</div>
-                            <div className="stats-label">Total Check-ins</div>
+                        <div className="metric-cell">
+                            <div className="metric-value">{totalAttendees}</div>
+                            <div className="metric-label">Check-ins</div>
                         </div>
-                        <div className="stats-card">
-                            <div className="stats-value">{sessions.length > 0 ? Math.round(totalAttendees / sessions.length) : 0}</div>
-                            <div className="stats-label">Avg per Session</div>
+                        <div className="metric-cell">
+                            <div className="metric-value">{sessions.length > 0 ? Math.round(totalAttendees / sessions.length) : 0}</div>
+                            <div className="metric-label">Avg per session</div>
                         </div>
                     </div>
 
-                    {/* Sessions list */}
-                    <h2 className="section-title">Your Sessions</h2>
+                    {/* Sessions List */}
+                    <div className="section-header-row">
+                        <h2 className="section-title">Recent</h2>
+                    </div>
+
                     {sessions.length === 0 ? (
                         <div className="empty-state">
-                            <div className="empty-icon">📭</div>
-                            <h3>No sessions yet</h3>
-                            <p>Create your first attendance session to get started.</p>
+                            <div className="empty-icon">
+                                <Inbox size={36} />
+                            </div>
+                            <h3>No sessions</h3>
+                            <p>Create an attendance session to generate a QR code.</p>
                             <button className="btn btn-primary mt-16" onClick={() => setShowModal(true)}>
-                                ➕ Create Session
+                                <span className="btn-icon"><Plus size={16} /></span>
+                                New Session
                             </button>
                         </div>
                     ) : (
-                        <div className="grid-2">
+                        <div className="session-list">
                             {sessions.map((session) => (
-                                <Link href={`/dashboard/sessions/${session.id}`} key={session.id} style={{ textDecoration: 'none', color: 'inherit' }}>
-                                    <div className="session-card">
-                                        <div className="session-header">
-                                            <h3>{session.title}</h3>
+                                <Link href={`/dashboard/sessions/${session.id}`} key={session.id} className="session-row">
+                                    <div className="session-row-main">
+                                        <div className="session-row-title-line">
+                                            <span className="session-row-title">{session.title}</span>
                                             <span className={`session-status ${session.status}`}>
+                                                <span className="status-dot" />
                                                 {session.status}
                                             </span>
                                         </div>
                                         {session.description && (
-                                            <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', marginBottom: 14, lineHeight: 1.6 }}>
-                                                {session.description}
-                                            </p>
+                                            <p className="session-row-desc">{session.description}</p>
                                         )}
-                                        <div className="session-meta">
-                                            <span>👥 {session.attendee_count} attendees</span>
-                                            <span>📅 {new Date(session.created_at).toLocaleDateString()}</span>
-                                        </div>
+                                    </div>
+                                    <div className="session-row-meta">
+                                        <span>
+                                            <Users size={14} />
+                                            {session.attendee_count}
+                                        </span>
+                                        <span>
+                                            <Calendar size={14} />
+                                            {new Date(session.created_at).toLocaleDateString()}
+                                        </span>
                                     </div>
                                 </Link>
                             ))}
@@ -175,15 +183,15 @@ export default function DashboardPage() {
             {showModal && (
                 <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setShowModal(false); }}>
                     <div className="modal">
-                        <h2>✨ Create New Session</h2>
+                        <h2>New session</h2>
                         <form onSubmit={handleCreateSession}>
                             <div className="input-group">
-                                <label htmlFor="session-title">Session Title</label>
+                                <label htmlFor="session-title">Title</label>
                                 <input
                                     id="session-title"
                                     className="input"
                                     type="text"
-                                    placeholder="e.g., CS101 — Lecture 5"
+                                    placeholder="CS101 Lecture 5"
                                     value={newTitle}
                                     onChange={(e) => setNewTitle(e.target.value)}
                                     required
@@ -195,7 +203,7 @@ export default function DashboardPage() {
                                     id="session-desc"
                                     className="input"
                                     type="text"
-                                    placeholder="Brief description..."
+                                    placeholder="Room or topic"
                                     value={newDesc}
                                     onChange={(e) => setNewDesc(e.target.value)}
                                 />
@@ -217,7 +225,12 @@ export default function DashboardPage() {
                                     Cancel
                                 </button>
                                 <button type="submit" className="btn btn-primary" disabled={creating}>
-                                    {creating ? 'Creating...' : '🚀 Create Session'}
+                                    {creating ? 'Creating...' : (
+                                        <>
+                                            Create Session
+                                            <span className="btn-icon"><ArrowRight size={15} /></span>
+                                        </>
+                                    )}
                                 </button>
                             </div>
                         </form>

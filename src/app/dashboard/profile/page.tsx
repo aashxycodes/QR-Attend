@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import Link from 'next/link';
+import { Copy, Save, RotateCcw, CircleCheck, XCircle } from '@/app/components/Icons';
 
 interface UserProfile {
     id: string;
@@ -27,7 +27,6 @@ export default function ProfilePage() {
     const [saving, setSaving] = useState(false);
     const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-    // Editable fields
     const [editName, setEditName] = useState('');
     const [editEmail, setEditEmail] = useState('');
     const [editPhone, setEditPhone] = useState('');
@@ -102,7 +101,7 @@ export default function ProfilePage() {
             }
 
             setUser(data.user);
-            showToast('success', 'Profile updated successfully!');
+            showToast('success', 'Profile updated.');
         } catch {
             showToast('error', 'Network error. Please try again.');
         } finally {
@@ -148,7 +147,7 @@ export default function ProfilePage() {
     return (
         <>
             <div className="page-container">
-                <div className="container" style={{ maxWidth: '820px' }}>
+                <div className="container" style={{ maxWidth: '800px' }}>
                     <div className="profile-page">
                         {/* Profile Header */}
                         <div className="profile-header">
@@ -159,37 +158,36 @@ export default function ProfilePage() {
                                 <h1>{user.name}</h1>
                                 <p className="profile-email">{user.email}</p>
                                 <span className="profile-role">
-                                    ✦ {user.role || 'Teacher'}
+                                    {user.role || 'Teacher'}
                                 </span>
                             </div>
                         </div>
 
-                        {/* Quick Stats */}
-                        <div className="profile-section" style={{ animationDelay: '0.15s' }}>
-                            <h2>📊 Your Activity</h2>
-                            <div className="profile-stat-grid">
-                                <div className="profile-stat-item">
-                                    <div className="stat-number">{stats.totalSessions}</div>
-                                    <div className="stat-name">Sessions Created</div>
+                        {/* Activity Strip */}
+                        <div>
+                            <div className="metric-strip metric-strip-3">
+                                <div className="metric-cell">
+                                    <div className="metric-value">{stats.totalSessions}</div>
+                                    <div className="metric-label">Sessions created</div>
                                 </div>
-                                <div className="profile-stat-item">
-                                    <div className="stat-number">{stats.totalAttendees}</div>
-                                    <div className="stat-name">Total Check-ins</div>
+                                <div className="metric-cell">
+                                    <div className="metric-value">{stats.totalAttendees}</div>
+                                    <div className="metric-label">Total check-ins</div>
                                 </div>
-                                <div className="profile-stat-item">
-                                    <div className="stat-number">{stats.activeSessions}</div>
-                                    <div className="stat-name">Active Sessions</div>
+                                <div className="metric-cell">
+                                    <div className="metric-value">{stats.activeSessions}</div>
+                                    <div className="metric-label">Active sessions</div>
                                 </div>
                             </div>
                         </div>
 
-                        {/* Edit Profile Form */}
-                        <div className="profile-section" style={{ animationDelay: '0.2s' }}>
-                            <h2>✏️ Edit Profile</h2>
+                        {/* Details Form */}
+                        <div className="profile-section">
+                            <h2>Profile details</h2>
                             <form onSubmit={handleSave} className="profile-form">
                                 <div className="profile-form-row">
                                     <div className="input-group">
-                                        <label htmlFor="profile-name">Full Name</label>
+                                        <label htmlFor="profile-name">Full name</label>
                                         <input
                                             id="profile-name"
                                             className="input"
@@ -201,7 +199,7 @@ export default function ProfilePage() {
                                         />
                                     </div>
                                     <div className="input-group">
-                                        <label htmlFor="profile-email">Email Address</label>
+                                        <label htmlFor="profile-email">Email</label>
                                         <input
                                             id="profile-email"
                                             className="input"
@@ -215,12 +213,12 @@ export default function ProfilePage() {
                                 </div>
                                 <div className="profile-form-row">
                                     <div className="input-group">
-                                        <label htmlFor="profile-phone">Phone Number</label>
+                                        <label htmlFor="profile-phone">Phone</label>
                                         <input
                                             id="profile-phone"
                                             className="input"
                                             type="tel"
-                                            placeholder="+91 98765 43210"
+                                            placeholder="+1 555 010 2030"
                                             value={editPhone}
                                             onChange={(e) => setEditPhone(e.target.value)}
                                         />
@@ -231,14 +229,13 @@ export default function ProfilePage() {
                                             id="profile-institution"
                                             className="input"
                                             type="text"
-                                            placeholder="University / School name"
+                                            placeholder="University or school"
                                             value={editInstitution}
                                             onChange={(e) => setEditInstitution(e.target.value)}
                                         />
                                     </div>
                                 </div>
 
-                                {/* Account info (read-only) */}
                                 <div className="profile-form-row">
                                     <div className="input-group">
                                         <label>Role</label>
@@ -247,24 +244,23 @@ export default function ProfilePage() {
                                             type="text"
                                             value={user.role || 'teacher'}
                                             disabled
-                                            style={{ opacity: 0.5, cursor: 'not-allowed' }}
                                         />
                                     </div>
                                     <div className="input-group">
-                                        <label>Member Since</label>
+                                        <label>Member since</label>
                                         <input
                                             className="input"
                                             type="text"
                                             value={memberSince}
                                             disabled
-                                            style={{ opacity: 0.5, cursor: 'not-allowed' }}
                                         />
                                     </div>
                                 </div>
 
                                 <div className="profile-form-actions">
                                     <button type="button" className="btn btn-secondary" onClick={handleReset}>
-                                        ↩️ Reset
+                                        <span className="btn-icon"><RotateCcw size={14} /></span>
+                                        Reset
                                     </button>
                                     <button type="submit" className="btn btn-primary" disabled={saving}>
                                         {saving ? (
@@ -272,61 +268,50 @@ export default function ProfilePage() {
                                                 <span className="spinner" style={{ width: '16px', height: '16px', borderWidth: '2px' }} />
                                                 Saving...
                                             </span>
-                                        ) : '💾 Save Changes'}
+                                        ) : (
+                                            <>
+                                                <span className="btn-icon"><Save size={14} /></span>
+                                                Save Changes
+                                            </>
+                                        )}
                                     </button>
                                 </div>
                             </form>
                         </div>
 
-                        {/* Account Actions */}
-                        <div className="profile-section" style={{ animationDelay: '0.25s' }}>
-                            <h2>⚙️ Account</h2>
-                            <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
-                                <div style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    padding: '18px 22px',
-                                    background: 'rgba(255, 255, 255, 0.02)',
-                                    borderRadius: 'var(--radius-lg)',
-                                    border: '1px solid var(--border-subtle)',
-                                    transition: 'all 0.2s',
-                                }}>
+                        {/* Account */}
+                        <div className="profile-section">
+                            <h2>Account</h2>
+                            <div>
+                                <div className="account-row">
                                     <div>
-                                        <p style={{ fontWeight: 600, fontSize: '0.95rem' }}>🔑 User ID</p>
+                                        <p style={{ fontWeight: 500, fontSize: '0.9rem' }}>User ID</p>
                                         <p style={{
                                             color: 'var(--text-muted)',
-                                            fontSize: '0.82rem',
+                                            fontSize: '0.8125rem',
                                             fontFamily: 'var(--font-mono)',
-                                            marginTop: '4px',
+                                            marginTop: '2px',
                                         }}>
                                             {user.id}
                                         </p>
                                     </div>
                                     <button
-                                        className="btn btn-ghost btn-sm"
+                                        className="btn btn-secondary btn-sm"
                                         onClick={() => {
                                             navigator.clipboard.writeText(user.id);
-                                            showToast('success', 'User ID copied!');
+                                            showToast('success', 'User ID copied.');
                                         }}
                                     >
-                                        📋 Copy
+                                        <Copy size={14} />
+                                        Copy
                                     </button>
                                 </div>
 
-                                <div style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    padding: '18px 22px',
-                                    background: 'rgba(255, 92, 106, 0.04)',
-                                    borderRadius: 'var(--radius-lg)',
-                                    border: '1px solid rgba(255, 92, 106, 0.12)',
-                                }}>
+                                <div className="account-row">
                                     <div>
-                                        <p style={{ fontWeight: 600, fontSize: '0.95rem' }}>🚪 Sign Out</p>
-                                        <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', marginTop: '4px' }}>
-                                            Sign out from your current session
+                                        <p style={{ fontWeight: 500, fontSize: '0.9rem' }}>Sign out</p>
+                                        <p style={{ color: 'var(--text-muted)', fontSize: '0.8125rem', marginTop: '2px' }}>
+                                            End your current session on this browser
                                         </p>
                                     </div>
                                     <button className="btn btn-danger btn-sm" onClick={handleLogout}>
@@ -339,10 +324,13 @@ export default function ProfilePage() {
                 </div>
             </div>
 
-            {/* Toast Notification */}
+            {/* Toast */}
             {toast && (
                 <div className={`toast toast-${toast.type}`}>
-                    {toast.type === 'success' ? '✅' : '❌'} {toast.message}
+                    <span className="toast-icon">
+                        {toast.type === 'success' ? <CircleCheck size={16} /> : <XCircle size={16} />}
+                    </span>
+                    {toast.message}
                 </div>
             )}
         </>

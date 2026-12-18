@@ -334,3 +334,62 @@ export function X(props: IconProps = {}) {
     </>);
 }
 
+// New icons for emoji replacement
+
+export function Radio(props: IconProps = {}) {
+    return svg(props, <>
+        <circle cx="12" cy="12" r="2" />
+        <path d="M4.93 19.07A10 10 0 0 1 2 12C2 6.48 6.48 2 12 2s10 4.48 10 10a10 10 0 0 1-2.93 7.07" />
+        <path d="M7.76 16.24A6 6 0 0 1 6 12a6 6 0 0 1 12 0 6 6 0 0 1-1.76 4.24" />
+    </>);
+}
+
+export function Send(props: IconProps = {}) {
+    return svg(props, <>
+        <line x1="22" y1="2" x2="11" y2="13" />
+        <polygon points="22 2 15 22 11 13 2 9 22 2" />
+    </>);
+}
+
+export function Hash(props: IconProps = {}) {
+    return svg(props, <>
+        <line x1="4" y1="9" x2="20" y2="9" />
+        <line x1="4" y1="15" x2="20" y2="15" />
+        <line x1="10" y1="3" x2="8" y2="21" />
+        <line x1="16" y1="3" x2="14" y2="21" />
+    </>);
+}
+
+export function FileText(props: IconProps = {}) {
+    return svg(props, <>
+        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+        <polyline points="14 2 14 8 20 8" />
+        <line x1="16" y1="13" x2="8" y2="13" />
+        <line x1="16" y1="17" x2="8" y2="17" />
+        <polyline points="10 9 9 9 8 9" />
+    </>);
+}
+
+export function Fingerprint(props: IconProps = {}) {
+    return svg(props, <>
+        <path d="M2 12C2 6.5 6.5 2 12 2a10 10 0 0 1 8 4" />
+        <path d="M5 19.5C5.5 18 6 15 6 12c0-.7.12-1.37.34-2" />
+        <path d="M17.29 21.02c.12-.6.43-2.3.5-3.02" />
+        <path d="M12 10a2 2 0 0 0-2 2c0 1.02-.1 2.51-.26 4" />
+        <path d="M8.65 22c.21-.66.45-1.32.57-2" />
+        <path d="M14 13.12c0 2.38 0 6.38-1 8.88" />
+        <path d="M2 16h.01" />
+        <path d="M21.8 16c.2-2 .131-5.354 0-6" />
+        <path d="M9 6.8a6 6 0 0 1 9 5.2c0 .47 0 1.17-.02 2" />
+    </>);
+}
+
+export function DoorOpen(props: IconProps = {}) {
+    return svg(props, <>
+        <path d="M13 4h3a2 2 0 0 1 2 2v14" />
+        <path d="M2 20h3" />
+        <path d="M13 20h9" />
+        <path d="M10 12v.01" />
+        <path d="M13 4.562v16.157a1 1 0 0 1-1.242.97L5 20V5.562a2 2 0 0 1 1.515-1.94l4-1A2 2 0 0 1 13 4.561Z" />
+    </>);
+}

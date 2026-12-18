@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import Link from 'next/link';
 import QRCode from 'qrcode';
+import { ArrowLeft, Lock, Unlock, Trash2, QrCode, Users, Copy, Check, Hourglass } from '@/app/components/Icons';
 
 interface Session {
     id: string;
@@ -49,23 +50,20 @@ export default function SessionDetailPage() {
         }
     }, [sessionId, router]);
 
-    // Initial fetch
     useEffect(() => {
         fetchSession();
     }, [fetchSession]);
 
-    // Generate QR code
     useEffect(() => {
         if (attendLink) {
             QRCode.toDataURL(attendLink, {
-                width: 280,
+                width: 240,
                 margin: 2,
                 color: { dark: '#000000', light: '#ffffff' },
             }).then(setQrDataUrl).catch(console.error);
         }
     }, [attendLink]);
 
-    // Poll for live attendee updates every 5 seconds (replaces SSE which breaks on Vercel serverless)
     useEffect(() => {
         if (!sessionId) return;
 
@@ -75,7 +73,6 @@ export default function SessionDetailPage() {
                 if (res.ok) {
                     const data = await res.json();
                     setAttendees(data.attendees || []);
-                    // Also update session status (e.g. if auto-expired)
                     if (data.session) setSession(data.session);
                 }
             } catch { /* ignore polling errors */ }
@@ -127,117 +124,109 @@ export default function SessionDetailPage() {
 
     return (
         <div className="page-container">
-                <div className="container">
-                    {/* Header */}
-                    <div className="detail-header">
-                        <div>
-                            <Link href="/dashboard" style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: 10, display: 'inline-flex', alignItems: 'center', gap: '6px', transition: 'color 0.2s' }}>
-                                ← Back to Dashboard
-                            </Link>
-                            <h1>{session.title}</h1>
-                            {session.description && (
-                                <p style={{ color: 'var(--text-secondary)', marginTop: 6, lineHeight: 1.6 }}>{session.description}</p>
+            <div className="container">
+                {/* Header */}
+                <div className="detail-header">
+                    <div>
+                        <Link href="/dashboard" className="detail-back-link">
+                            <ArrowLeft size={14} /> Sessions
+                        </Link>
+                        <h1 style={{ fontSize: '1.5rem', fontWeight: 600, letterSpacing: '-0.02em' }}>{session.title}</h1>
+                        {session.description && (
+                            <p style={{ color: 'var(--text-secondary)', marginTop: 4, fontSize: '0.9rem' }}>{session.description}</p>
+                        )}
+                        <div style={{ display: 'flex', gap: 16, marginTop: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+                            <span className={`session-status ${session.status}`}>
+                                <span className="status-dot" />
+                                {session.status}
+                            </span>
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', fontFamily: 'var(--font-mono)' }}>
+                                Created {new Date(session.created_at).toLocaleString()}
+                            </span>
+                            {session.expires_at && (
+                                <span style={{ color: 'var(--text-muted)', fontSize: '0.8rem', fontFamily: 'var(--font-mono)' }}>
+                                    {session.status === 'expired' ? 'Expired' : 'Expires'} {new Date(session.expires_at).toLocaleString()}
+                                </span>
                             )}
-                            <div style={{ display: 'flex', gap: 16, marginTop: 14, alignItems: 'center', flexWrap: 'wrap' }}>
-                                <span className={`session-status ${session.status}`} style={{
-                                    padding: '6px 16px',
-                                    borderRadius: 'var(--radius-full)',
-                                    fontSize: '0.78rem',
-                                    fontWeight: 700,
-                                    textTransform: 'uppercase',
-                                    letterSpacing: '0.8px',
-                                    fontFamily: 'var(--font-mono)',
-                                    background: session.status === 'active' ? 'rgba(0, 229, 184, 0.12)' : session.status === 'expired' ? 'rgba(255, 167, 66, 0.12)' : 'rgba(255, 92, 106, 0.12)',
-                                    color: session.status === 'active' ? 'var(--accent-success)' : session.status === 'expired' ? '#e6a817' : 'var(--accent-danger)',
-                                }}>
-                                    {session.status}
-                                </span>
-                                <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem', fontFamily: 'var(--font-mono)' }}>
-                                    Created {new Date(session.created_at).toLocaleString()}
-                                </span>
-                                {session.expires_at && (
-                                    <span style={{ color: 'var(--text-muted)', fontSize: '0.82rem', fontFamily: 'var(--font-mono)' }}>
-                                        {session.status === 'expired' ? 'Expired' : 'Expires'} {new Date(session.expires_at).toLocaleString()}
-                                    </span>
-                                )}
-                            </div>
                         </div>
-                        <div className="detail-actions">
-                            {session.status === 'active' ? (
-                                <button className="btn btn-secondary btn-sm" onClick={handleCloseSession}>
-                                    🔒 Close Session
-                                </button>
-                            ) : (
-                                <button className="btn btn-secondary btn-sm" onClick={handleReopenSession}>
-                                    🔓 Reopen Session
-                                </button>
-                            )}
-                            <button className="btn btn-danger btn-sm" onClick={handleDelete}>
-                                🗑️ Delete
+                    </div>
+                    <div className="detail-actions">
+                        {session.status === 'active' ? (
+                            <button className="btn btn-secondary btn-sm" onClick={handleCloseSession}>
+                                <Lock size={14} /> Close
+                            </button>
+                        ) : (
+                            <button className="btn btn-secondary btn-sm" onClick={handleReopenSession}>
+                                <Unlock size={14} /> Reopen
+                            </button>
+                        )}
+                        <button className="btn btn-danger btn-sm" onClick={handleDelete}>
+                            <Trash2 size={14} /> Delete
+                        </button>
+                    </div>
+                </div>
+
+                {/* Hairline-separated Two-Column Workspace */}
+                <div className="detail-split">
+                    <div className="detail-qr-pane">
+                        <h2 className="detail-pane-title">
+                            <QrCode size={16} color="var(--text-muted)" /> Check-in QR
+                        </h2>
+                        {qrDataUrl && (
+                            <div className="qr-container">
+                                <img src={qrDataUrl} alt="Session QR code" style={{ width: 240, height: 240, display: 'block' }} />
+                            </div>
+                        )}
+                        <p style={{ color: 'var(--text-muted)', fontSize: '0.8125rem', marginTop: 14 }}>
+                            Scan with a phone camera or share the link below.
+                        </p>
+                        <div className="share-link">
+                            <input type="text" readOnly value={attendLink} aria-label="Attendance link" />
+                            <button className="btn btn-sm btn-secondary" onClick={handleCopy}>
+                                {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
                             </button>
                         </div>
                     </div>
 
-                    <div className="detail-grid">
-                        {/* Left: QR Code & Share Link */}
-                        <div>
-                            <div className="card" style={{ textAlign: 'center' }}>
-                                <h3 style={{ marginBottom: 22, fontWeight: 700, fontSize: '1.1rem' }}>📱 QR Code</h3>
-                                {qrDataUrl && (
-                                    <div className="qr-container" style={{ margin: '0 auto' }}>
-                                        <img src={qrDataUrl} alt="QR Code" style={{ width: 280, height: 280 }} />
-                                    </div>
-                                )}
-                                <p style={{ color: 'var(--text-secondary)', fontSize: '0.84rem', marginTop: 18 }}>
-                                    Students scan this to mark attendance
-                                </p>
-                                <div className="share-link">
-                                    <input type="text" readOnly value={attendLink} />
-                                    <button className="btn btn-sm btn-secondary" onClick={handleCopy}>
-                                        {copied ? '✅ Copied!' : '📋 Copy'}
-                                    </button>
+                    <div className="detail-attendees-pane">
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+                            <h2 className="detail-pane-title" style={{ marginBottom: 0 }}>
+                                <Users size={16} color="var(--text-muted)" /> Attendees ({attendees.length})
+                            </h2>
+                            {session.status === 'active' && (
+                                <div className="live-indicator">
+                                    <span className="live-dot"></span>
+                                    Live
                                 </div>
-                            </div>
+                            )}
                         </div>
 
-                        {/* Right: Live Attendees */}
-                        <div>
-                            <div className="card">
-                                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 22 }}>
-                                    <h3 style={{ fontWeight: 700, fontSize: '1.1rem' }}>👥 Attendees ({attendees.length})</h3>
-                                    {session.status === 'active' && (
-                                        <div className="live-indicator">
-                                            <span className="live-dot"></span>
-                                            Live
+                        {attendees.length === 0 ? (
+                            <div className="empty-state" style={{ padding: '40px 16px' }}>
+                                <div className="empty-icon">
+                                    <Hourglass size={28} />
+                                </div>
+                                <h3>No check-ins yet</h3>
+                                <p>Incoming submissions appear here automatically.</p>
+                            </div>
+                        ) : (
+                            <ul className="attendee-list">
+                                {attendees.map((a) => (
+                                    <li key={a.id} className="attendee-item">
+                                        <div className="attendee-info">
+                                            <span className="attendee-name">{a.student_name}</span>
+                                            <span className="attendee-id">ID: {a.student_id}</span>
                                         </div>
-                                    )}
-                                </div>
-
-                                {attendees.length === 0 ? (
-                                    <div className="empty-state" style={{ padding: 32 }}>
-                                        <div className="empty-icon">⏳</div>
-                                        <h3>Waiting for check-ins</h3>
-                                        <p>Share the QR code or link with students</p>
-                                    </div>
-                                ) : (
-                                    <ul className="attendee-list">
-                                        {attendees.map((a) => (
-                                            <li key={a.id} className="attendee-item">
-                                                <div className="attendee-info">
-                                                    <span className="attendee-name">{a.student_name}</span>
-                                                    <span className="attendee-id">ID: {a.student_id}</span>
-                                                </div>
-                                                <span className="attendee-time">
-                                                    {new Date(a.marked_at).toLocaleTimeString()}
-                                                </span>
-                                            </li>
-                                        ))}
-                                    </ul>
-                                )}
-                            </div>
-                        </div>
+                                        <span className="attendee-time">
+                                            {new Date(a.marked_at).toLocaleTimeString()}
+                                        </span>
+                                    </li>
+                                ))}
+                            </ul>
+                        )}
                     </div>
                 </div>
             </div>
+        </div>
     );
 }
