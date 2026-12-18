@@ -38,7 +38,24 @@ CREATE TABLE attendees (
   session_id uuid NOT NULL REFERENCES sessions_dashboard(id) ON DELETE CASCADE,
   student_name text NOT NULL,
   student_id text NOT NULL,
+  device_hash text,
+  ip_address text,
   marked_at timestamptz DEFAULT now(),
   UNIQUE(session_id, student_id)
 );
+
+-- Enforce one check-in per device per session
+CREATE UNIQUE INDEX unique_device_session ON attendees (session_id, device_hash)
+WHERE device_hash IS NOT NULL;
+```
+
+#### Upgrading an existing `attendees` table
+If you already created `attendees` earlier, run this migration in Supabase SQL Editor to persist per-device anti-proxy locks across server restarts:
+```sql
+ALTER TABLE attendees
+  ADD COLUMN IF NOT EXISTS device_hash text,
+  ADD COLUMN IF NOT EXISTS ip_address text;
+
+CREATE UNIQUE INDEX IF NOT EXISTS unique_device_session ON attendees (session_id, device_hash)
+WHERE device_hash IS NOT NULL;
 ```

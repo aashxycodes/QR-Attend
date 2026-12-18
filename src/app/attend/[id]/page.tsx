@@ -1,7 +1,7 @@
 'use client';
 
-import { useState, useEffect } from 'react';
-import { useParams } from 'next/navigation';
+import { Suspense, useState, useEffect } from 'react';
+import { useParams, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { ClipboardCheck, CircleCheck, XCircle, AlertTriangle, Home, Check } from '../../components/Icons';
 
@@ -13,30 +13,100 @@ interface SessionInfo {
     expires_at: string | null;
 }
 
-export default function AttendPage() {
+function getOrCreateDeviceId(): string {
+    if (typeof window === 'undefined') return '';
+    const storageKey = 'attendx_device_id';
+    try {
+        let existing = window.localStorage.getItem(storageKey);
+        if (!existing || existing.length < 8) {
+            existing = typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+                ? crypto.randomUUID()
+                : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+            window.localStorage.setItem(storageKey, existing);
+        }
+        return existing;
+    } catch {
+        return typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+            ? crypto.randomUUID()
+            : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+    }
+}
+
+function AttendContent() {
     const params = useParams();
+    const searchParams = useSearchParams();
     const sessionId = params.id as string;
+    const qrToken = searchParams.get('t') || '';
+
     const [session, setSession] = useState<SessionInfo | null>(null);
     const [studentName, setStudentName] = useState('');
     const [studentId, setStudentId] = useState('');
+    const [pin, setPin] = useState('');
+    const [deviceId, setDeviceId] = useState('');
+    const [challengeToken, setChallengeToken] = useState('');
+    const [qrGateError, setQrGateError] = useState('');
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [success, setSuccess] = useState(false);
     const [error, setError] = useState('');
 
     useEffect(() => {
+        let cancelled = false;
+
         (async () => {
             try {
                 const res = await fetch(`/api/sessions/${sessionId}`);
-                if (res.ok) {
-                    const data = await res.json();
-                    setSession(data.session);
+                if (!res.ok) {
+                    if (!cancelled) setLoading(false);
+                    return;
                 }
-            } catch { } finally {
-                setLoading(false);
+                const data = await res.json();
+                if (cancelled) return;
+                setSession(data.session);
+
+                if (data.session?.status === 'active') {
+                    if (!qrToken) {
+                        setQrGateError('A live QR scan is required. Scan the QR code displayed by your instructor.');
+                        setLoading(false);
+                        return;
+                    }
+
+                    const devId = getOrCreateDeviceId();
+                    setDeviceId(devId);
+
+                    const API_URL = process.env.NEXT_PUBLIC_SECURE_API_URL || 'http://localhost:5000';
+                    const challengeRes = await fetch(`${API_URL}/api/v1/attendance/challenge`, {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                            sessionId,
+                            qrToken,
+                            deviceId: devId,
+                        }),
+                    });
+
+                    const challengeData = await challengeRes.json().catch(() => ({}));
+                    if (!cancelled) {
+                        if (!challengeRes.ok || !challengeData.challengeToken) {
+                            setQrGateError(challengeData.message || challengeData.error || 'QR code expired. Scan the live QR code on screen.');
+                        } else {
+                            setChallengeToken(challengeData.challengeToken);
+                        }
+                    }
+                }
+            } catch {
+                if (!cancelled) {
+                    setQrGateError('Could not verify QR session. Check your connection and re-scan.');
+                }
+            } finally {
+                if (!cancelled) setLoading(false);
             }
         })();
-    }, [sessionId]);
+
+        return () => {
+            cancelled = true;
+        };
+    }, [sessionId, qrToken]);
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -46,9 +116,6 @@ export default function AttendPage() {
         try {
             const API_URL = process.env.NEXT_PUBLIC_SECURE_API_URL || 'http://localhost:5000';
 
-            const rawFingerprint = navigator.userAgent + (window.screen ? window.screen.width : '');
-            const deviceFingerprint = btoa(rawFingerprint);
-
             const res = await fetch(`${API_URL}/api/v1/attendance/mark`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
@@ -56,14 +123,16 @@ export default function AttendPage() {
                     studentName,
                     studentId,
                     sessionId,
-                    deviceFingerprint
+                    pin: pin.trim(),
+                    deviceId,
+                    challengeToken,
                 }),
             });
 
             const data = await res.json().catch(() => ({}));
 
             if (!res.ok) {
-                setError(data.message || data.error || 'Failed to mark attendance. Session may be invalid or already submitted.');
+                setError(data.message || data.error || 'Failed to mark attendance.');
                 return;
             }
 
@@ -80,7 +149,7 @@ export default function AttendPage() {
         return (
             <div className="loading-container">
                 <div className="spinner"></div>
-                <p>Loading session...</p>
+                <p>Verifying session...</p>
             </div>
         );
     }
@@ -153,7 +222,14 @@ export default function AttendPage() {
                     </div>
                 )}
 
-                {session.status === 'active' && (
+                {session.status === 'active' && qrGateError && (
+                    <div className="alert alert-error">
+                        <span className="alert-icon"><AlertTriangle size={16} /></span>
+                        {qrGateError}
+                    </div>
+                )}
+
+                {session.status === 'active' && !qrGateError && challengeToken && (
                     <>
                         {error && (
                             <div className="alert alert-error">
@@ -188,6 +264,22 @@ export default function AttendPage() {
                                     required
                                 />
                             </div>
+                            <div className="input-group">
+                                <label htmlFor="classroom-pin">Classroom PIN</label>
+                                <input
+                                    id="classroom-pin"
+                                    className="input"
+                                    type="text"
+                                    inputMode="numeric"
+                                    pattern="\d{4}"
+                                    maxLength={4}
+                                    placeholder="4-digit PIN on screen"
+                                    value={pin}
+                                    onChange={(e) => setPin(e.target.value.replace(/\D/g, '').slice(0, 4))}
+                                    required
+                                    style={{ fontFamily: 'var(--font-mono)', letterSpacing: '0.2em' }}
+                                />
+                            </div>
                             <button
                                 type="submit"
                                 className="btn btn-primary w-full"
@@ -211,5 +303,20 @@ export default function AttendPage() {
                 )}
             </div>
         </div>
+    );
+}
+
+export default function AttendPage() {
+    return (
+        <Suspense
+            fallback={
+                <div className="loading-container">
+                    <div className="spinner"></div>
+                    <p>Loading session...</p>
+                </div>
+            }
+        >
+            <AttendContent />
+        </Suspense>
     );
 }

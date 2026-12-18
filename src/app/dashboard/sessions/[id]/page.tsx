@@ -29,12 +29,17 @@ export default function SessionDetailPage() {
     const [attendees, setAttendees] = useState<Attendee[]>([]);
     const [loading, setLoading] = useState(true);
     const [qrDataUrl, setQrDataUrl] = useState('');
+    const [qrToken, setQrToken] = useState('');
+    const [projectorPin, setProjectorPin] = useState('');
+    const [pinCountdown, setPinCountdown] = useState(0);
     const [copied, setCopied] = useState(false);
     const router = useRouter();
 
-    const attendLink = typeof window !== 'undefined'
-        ? `${window.location.origin}/attend/${sessionId}`
-        : '';
+    const attendLink = typeof window !== 'undefined' && qrToken
+        ? `${window.location.origin}/attend/${sessionId}?t=${encodeURIComponent(qrToken)}`
+        : typeof window !== 'undefined'
+            ? `${window.location.origin}/attend/${sessionId}`
+            : '';
 
     const fetchSession = useCallback(async () => {
         try {
@@ -50,19 +55,64 @@ export default function SessionDetailPage() {
         }
     }, [sessionId, router]);
 
+    const fetchQrToken = useCallback(async () => {
+        try {
+            const res = await fetch(`/api/sessions/${sessionId}/qr-token`, { cache: 'no-store' });
+            if (!res.ok) {
+                setQrToken('');
+                setProjectorPin('');
+                setQrDataUrl('');
+                return;
+            }
+            const data = await res.json();
+            setQrToken(data.token);
+            setProjectorPin(data.pin);
+            setPinCountdown(data.pinRemainingSeconds || 20);
+        } catch { /* ignore transient refresh errors */ }
+    }, [sessionId]);
+
     useEffect(() => {
         fetchSession();
     }, [fetchSession]);
 
+    // Rotate QR token & projector PIN every 10 seconds while session is active
     useEffect(() => {
-        if (attendLink) {
+        if (!session || session.status !== 'active') {
+            setQrToken('');
+            setProjectorPin('');
+            setQrDataUrl('');
+            return;
+        }
+
+        fetchQrToken();
+        const rotateInterval = setInterval(fetchQrToken, 10000);
+        return () => clearInterval(rotateInterval);
+    }, [session?.status, fetchQrToken]);
+
+    // Local 1s countdown for PIN display and immediate refresh when PIN flips
+    useEffect(() => {
+        if (!session || session.status !== 'active') return;
+        const tick = setInterval(() => {
+            setPinCountdown((prev) => {
+                if (prev <= 1) {
+                    fetchQrToken();
+                    return 20;
+                }
+                return prev - 1;
+            });
+        }, 1000);
+        return () => clearInterval(tick);
+    }, [session?.status, fetchQrToken]);
+
+    useEffect(() => {
+        if (attendLink && qrToken) {
             QRCode.toDataURL(attendLink, {
                 width: 240,
                 margin: 2,
                 color: { dark: '#000000', light: '#ffffff' },
             }).then(setQrDataUrl).catch(console.error);
         }
-    }, [attendLink]);
+    }, [attendLink, qrToken]);
 
     useEffect(() => {
         if (!sessionId) return;
@@ -170,22 +220,71 @@ export default function SessionDetailPage() {
                 <div className="detail-split">
                     <div className="detail-qr-pane">
                         <h2 className="detail-pane-title">
-                            <QrCode size={16} color="var(--text-muted)" /> Check-in QR
+                            <QrCode size={16} color="var(--text-muted)" /> Live Check-in QR
                         </h2>
-                        {qrDataUrl && (
-                            <div className="qr-container">
-                                <img src={qrDataUrl} alt="Session QR code" style={{ width: 240, height: 240, display: 'block' }} />
+
+                        {session.status !== 'active' ? (
+                            <div className="empty-state" style={{ padding: '28px 0', textAlign: 'left', width: '100%' }}>
+                                <h3>Check-in disabled</h3>
+                                <p>Reopen this session to generate a rotating QR code and PIN.</p>
                             </div>
+                        ) : (
+                            <>
+                                {qrDataUrl ? (
+                                    <div className="qr-container">
+                                        <img src={qrDataUrl} alt="Rotating session QR code" style={{ width: 240, height: 240, display: 'block' }} />
+                                    </div>
+                                ) : (
+                                    <div style={{ width: 264, height: 264, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border-secondary)', borderRadius: 'var(--radius-md)' }}>
+                                        <div className="spinner" />
+                                    </div>
+                                )}
+
+                                {projectorPin && (
+                                    <div style={{
+                                        width: '100%',
+                                        marginTop: 18,
+                                        paddingTop: 16,
+                                        paddingBottom: 16,
+                                        borderTop: '1px solid var(--border-secondary)',
+                                        borderBottom: '1px solid var(--border-secondary)',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                        gap: 12,
+                                    }}>
+                                        <div>
+                                            <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', textTransform: 'uppercase' }}>
+                                                Classroom PIN
+                                            </div>
+                                            <div style={{
+                                                fontSize: '1.75rem',
+                                                fontWeight: 700,
+                                                fontFamily: 'var(--font-mono)',
+                                                letterSpacing: '0.2em',
+                                                color: 'var(--text-primary)',
+                                                marginTop: 2,
+                                            }}>
+                                                {projectorPin}
+                                            </div>
+                                        </div>
+                                        <div style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
+                                            Rotates in {pinCountdown}s
+                                        </div>
+                                    </div>
+                                )}
+
+                                <p style={{ color: 'var(--text-muted)', fontSize: '0.8125rem', marginTop: 14 }}>
+                                    QR code and PIN rotate automatically. Students must enter the PIN shown above.
+                                </p>
+                                <div className="share-link">
+                                    <input type="text" readOnly value={attendLink} aria-label="Live attendance link" />
+                                    <button className="btn btn-sm btn-secondary" onClick={handleCopy} disabled={!qrToken}>
+                                        {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
+                                    </button>
+                                </div>
+                            </>
                         )}
-                        <p style={{ color: 'var(--text-muted)', fontSize: '0.8125rem', marginTop: 14 }}>
-                            Scan with a phone camera or share the link below.
-                        </p>
-                        <div className="share-link">
-                            <input type="text" readOnly value={attendLink} aria-label="Attendance link" />
-                            <button className="btn btn-sm btn-secondary" onClick={handleCopy}>
-                                {copied ? <><Check size={14} /> Copied</> : <><Copy size={14} /> Copy</>}
-                            </button>
-                        </div>
                     </div>
 
                     <div className="detail-attendees-pane">
