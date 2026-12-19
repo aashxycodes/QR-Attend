@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { GoogleLogin } from '@react-oauth/google';
 import { ClipboardCheck, Eye, EyeOff, ArrowRight, AlertTriangle } from '../components/Icons';
 
 export default function LoginPage() {
@@ -51,35 +50,6 @@ export default function LoginPage() {
         }
     };
 
-    const handleGoogleSuccess = async (credentialResponse: { credential?: string }) => {
-        setError('');
-        setLoading(true);
-        try {
-            const res = await fetch('/api/auth/google', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({ credential: credentialResponse.credential }),
-            });
-
-            const data = await res.json();
-
-            if (!res.ok) {
-                setError(data.error || 'Google login failed');
-                return;
-            }
-
-            if (data.user?.role === 'teacher') {
-                router.push('/teacher/dashboard');
-            } else {
-                router.push('/dashboard');
-            }
-        } catch {
-            setError('Network error during Google login.');
-        } finally {
-            setLoading(false);
-        }
-    };
-
     return (
         <div className="auth-page">
             <div className="auth-card">
@@ -99,21 +69,6 @@ export default function LoginPage() {
                         {error}
                     </div>
                 )}
-
-                <div style={{ display: 'flex', justifyContent: 'center', marginBottom: '8px' }}>
-                    <GoogleLogin
-                        onSuccess={handleGoogleSuccess}
-                        onError={() => setError('Google login failed')}
-                        theme="outline"
-                        size="large"
-                        width="100%"
-                        text={isRegister ? 'signup_with' : 'signin_with'}
-                    />
-                </div>
-
-                <div className="auth-divider">
-                    <span>or</span>
-                </div>
 
                 <form onSubmit={handleSubmit}>
                     {isRegister && (

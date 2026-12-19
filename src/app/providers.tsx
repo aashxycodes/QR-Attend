@@ -1,7 +1,6 @@
 'use client';
 
 import React, { createContext, useContext, useEffect, useState } from 'react';
-import { GoogleOAuthProvider } from '@react-oauth/google';
 
 type Theme = 'dark' | 'light';
 
@@ -52,9 +51,7 @@ export default function Providers({ children }: { children: React.ReactNode }) {
 
     return (
         <ThemeContext.Provider value={{ theme, setTheme, toggleTheme }}>
-            <GoogleOAuthProvider clientId={process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || ''}>
-                {children}
-            </GoogleOAuthProvider>
+            {children}
         </ThemeContext.Provider>
     );
 }
