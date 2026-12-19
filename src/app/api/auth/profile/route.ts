@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser, resolveEffectiveRole } from '@/lib/auth';
+import { createToken, getAuthUser, resolveEffectiveRole } from '@/lib/auth';
 import { getUserById, updateUserProfileById } from '@/lib/db';
 
 // GET /api/auth/profile — get full profile info
@@ -62,12 +62,21 @@ export async function PATCH(request: NextRequest) {
             bio,
         });
 
-        return NextResponse.json({
+        const effectiveRole = resolveEffectiveRole(data.role, data.teacher_id);
+        const refreshedToken = await createToken(
+            data.id,
+            data.email,
+            data.name,
+            effectiveRole,
+            data.teacher_id
+        );
+
+        const response = NextResponse.json({
             user: {
                 id: data.id,
                 name: data.name,
                 email: data.email,
-                role: resolveEffectiveRole(data.role, data.teacher_id),
+                role: effectiveRole,
                 teacherId: data.teacher_id || null,
                 department: data.department || '',
                 phone: data.phone || '',
@@ -78,8 +87,22 @@ export async function PATCH(request: NextRequest) {
             },
             message: 'Profile updated successfully',
         });
-    } catch (error) {
+
+        response.cookies.set('auth-token', refreshedToken, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            maxAge: 60 * 60 * 24 * 7,
+            path: '/',
+        });
+
+        return response;
+    } catch (error: unknown) {
         console.error('Profile update error:', error);
+        const errObj = error as { code?: string; message?: string } | null;
+        if (errObj?.code === '23505') {
+            return NextResponse.json({ error: 'An account with this email already exists.' }, { status: 409 });
+        }
         return NextResponse.json({ error: 'Failed to update profile' }, { status: 500 });
     }
 }

@@ -1,14 +1,56 @@
+import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
-import { createUser, getUserByEmail } from '@/lib/db';
-import { hashPassword, createToken } from '@/lib/auth';
+import { createUser, getUserByEmail, hasAnyAdminUser } from '@/lib/db';
+import { getAuthAdmin, hashPassword, createToken } from '@/lib/auth';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+
+function timingSafeMatch(provided: string, expected: string): boolean {
+    const a = Buffer.from(provided, 'utf8');
+    const b = Buffer.from(expected, 'utf8');
+    if (a.length !== b.length) return false;
+    return crypto.timingSafeEqual(a, b);
+}
 
 export async function POST(request: NextRequest) {
+    const ip = getClientIp(request);
+    const limit = checkRateLimit(`admin-reg:${ip}`, 10, 15 * 60 * 1000);
+    if (!limit.allowed) {
+        return NextResponse.json(
+            { error: `Too many registration attempts. Retry in ${limit.retryAfterSeconds}s.` },
+            { status: 429 }
+        );
+    }
+
     try {
-        const { name, email, password } = await request.json();
+        const { name, email, password, setupKey } = await request.json();
 
         if (!name || !email || !password) {
             return NextResponse.json({ error: 'Name, email, and password are required' }, { status: 400 });
+        }
+
+        if (typeof password !== 'string' || password.length < 6) {
+            return NextResponse.json({ error: 'Password must be at least 6 characters' }, { status: 400 });
+        }
+
+        const [adminExists, callerAdmin] = await Promise.all([
+            hasAnyAdminUser(),
+            getAuthAdmin(),
+        ]);
+
+        const configuredSetupKey = (process.env.ADMIN_REGISTRATION_KEY || '').trim();
+        const hasValidSetupKey =
+            Boolean(configuredSetupKey) &&
+            typeof setupKey === 'string' &&
+            timingSafeMatch(setupKey.trim(), configuredSetupKey);
+
+        // Only allow creating an admin when bootstrapping the very first admin,
+        // when invoked by an existing authenticated admin, or with ADMIN_REGISTRATION_KEY.
+        if (adminExists && !callerAdmin && !hasValidSetupKey) {
+            return NextResponse.json(
+                { error: 'Public administrator registration is disabled. Contact an existing administrator.' },
+                { status: 403 }
+            );
         }
 
         const existing = await getUserByEmail(email);
@@ -22,14 +64,14 @@ export async function POST(request: NextRequest) {
 
         const response = NextResponse.json({
             user: { id: user.id, name: user.name, email: user.email, role: 'admin', teacherId: null },
-            message: 'Registration successful'
+            message: 'Registration successful',
         });
 
         response.cookies.set('auth-token', token, {
             httpOnly: true,
             secure: process.env.NODE_ENV === 'production',
             sameSite: 'lax',
-            maxAge: 60 * 60 * 24 * 7, // 7 days
+            maxAge: 60 * 60 * 24 * 7,
             path: '/',
         });
 

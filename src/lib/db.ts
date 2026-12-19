@@ -88,6 +88,19 @@ export async function getUserById(id: string): Promise<User | undefined> {
     return data || undefined;
 }
 
+export async function hasAnyAdminUser(): Promise<boolean> {
+    const { count, error } = await supabase
+        .from('users')
+        .select('id', { count: 'exact', head: true })
+        .is('teacher_id', null);
+
+    if (error) {
+        console.error('Supabase hasAnyAdminUser error:', error);
+        return true; // fail closed if DB check fails
+    }
+    return (count || 0) > 0;
+}
+
 export async function getTeacherByTeacherId(teacherId: string): Promise<User | undefined> {
     const normalized = normalizeTeacherId(teacherId);
     const { data, error } = await supabase

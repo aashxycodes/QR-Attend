@@ -1,10 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
-import { getAuthUser } from '@/lib/auth';
+import { getAuthAdmin } from '@/lib/auth';
 import { createSession, getSessionsWithCounts, updateSessionStatus, getRegistryFilterOptions, deleteAllSessionsByCreator } from '@/lib/db';
 
 export async function GET() {
-    const user = await getAuthUser();
+    const user = await getAuthAdmin();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const [sessionsWithCounts, filterOptions] = await Promise.all([
@@ -24,7 +24,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-    const user = await getAuthUser();
+    const user = await getAuthAdmin();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {
@@ -71,7 +71,7 @@ export async function POST(request: NextRequest) {
 }
 
 export async function DELETE() {
-    const user = await getAuthUser();
+    const user = await getAuthAdmin();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     try {

@@ -1,8 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getTeacherByTeacherId, normalizeTeacherId } from '@/lib/db';
 import { verifyPassword, createToken } from '@/lib/auth';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 export async function POST(request: NextRequest) {
+    const ip = getClientIp(request);
+    const limit = checkRateLimit(`teacher-login:${ip}`, 20, 15 * 60 * 1000);
+    if (!limit.allowed) {
+        return NextResponse.json(
+            { error: `Too many login attempts. Retry in ${limit.retryAfterSeconds}s.` },
+            { status: 429 }
+        );
+    }
+
     try {
         const { teacherId, password } = await request.json();
 

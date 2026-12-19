@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthTeacher } from '@/lib/auth';
+import { createToken, getAuthTeacher } from '@/lib/auth';
 import { getUserById, updateUserProfileById } from '@/lib/db';
 
 export async function PATCH(request: NextRequest) {
@@ -24,7 +24,15 @@ export async function PATCH(request: NextRequest) {
             bio: body.bio !== undefined ? String(body.bio) : undefined,
         });
 
-        return NextResponse.json({
+        const refreshedToken = await createToken(
+            updated.id,
+            updated.email,
+            updated.name,
+            'teacher',
+            updated.teacher_id
+        );
+
+        const response = NextResponse.json({
             teacher: {
                 id: updated.id,
                 teacherId: updated.teacher_id,
@@ -39,8 +47,22 @@ export async function PATCH(request: NextRequest) {
             },
             message: 'Profile updated successfully.',
         });
-    } catch (error) {
+
+        response.cookies.set('auth-token', refreshedToken, {
+            httpOnly: true,
+            secure: process.env.NODE_ENV === 'production',
+            sameSite: 'lax',
+            maxAge: 60 * 60 * 24 * 7,
+            path: '/',
+        });
+
+        return response;
+    } catch (error: unknown) {
         console.error('Teacher profile PATCH error:', error);
+        const errObj = error as { code?: string; message?: string } | null;
+        if (errObj?.code === '23505') {
+            return NextResponse.json({ error: 'An account with this email already exists.' }, { status: 409 });
+        }
         return NextResponse.json({ error: 'Failed to update profile.' }, { status: 500 });
     }
 }

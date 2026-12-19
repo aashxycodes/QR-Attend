@@ -11,6 +11,7 @@ export default function LoginPage() {
     const [name, setName] = useState('');
     const [email, setEmail] = useState('');
     const [password, setPassword] = useState('');
+    const [setupKey, setSetupKey] = useState('');
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
@@ -23,7 +24,7 @@ export default function LoginPage() {
 
         try {
             const endpoint = isRegister ? '/api/auth/register' : '/api/auth/login';
-            const body = isRegister ? { name, email, password } : { email, password };
+            const body = isRegister ? { name, email, password, setupKey } : { email, password };
 
             const res = await fetch(endpoint, {
                 method: 'POST',
@@ -87,9 +88,9 @@ export default function LoginPage() {
                     <span className="brand-name">Attend<span className="brand-accent">X</span></span>
                 </Link>
 
-                <h1>{isRegister ? 'Create account' : 'Sign in'}</h1>
+                <h1>{isRegister ? 'Create admin account' : 'Sign in'}</h1>
                 <p className="auth-subtitle">
-                    {isRegister ? 'Register a teacher account' : 'Access your sessions and roster'}
+                    {isRegister ? 'Bootstrap the first administrator or use an Admin Setup Key' : 'Access your sessions and roster'}
                 </p>
 
                 {error && (
@@ -116,18 +117,31 @@ export default function LoginPage() {
 
                 <form onSubmit={handleSubmit}>
                     {isRegister && (
-                        <div className="input-group">
-                            <label htmlFor="name">Full name</label>
-                            <input
-                                id="name"
-                                className="input"
-                                type="text"
-                                placeholder="Alex Morgan"
-                                value={name}
-                                onChange={(e) => setName(e.target.value)}
-                                required
-                            />
-                        </div>
+                        <>
+                            <div className="input-group">
+                                <label htmlFor="name">Full name</label>
+                                <input
+                                    id="name"
+                                    className="input"
+                                    type="text"
+                                    placeholder="Alex Morgan"
+                                    value={name}
+                                    onChange={(e) => setName(e.target.value)}
+                                    required
+                                />
+                            </div>
+                            <div className="input-group">
+                                <label htmlFor="setup-key">Admin Setup Key (if required)</label>
+                                <input
+                                    id="setup-key"
+                                    className="input"
+                                    type="password"
+                                    placeholder="Only required after first admin exists"
+                                    value={setupKey}
+                                    onChange={(e) => setSetupKey(e.target.value)}
+                                />
+                            </div>
+                        </>
                     )}
                     <div className="input-group">
                         <label htmlFor="email">Email</label>

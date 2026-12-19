@@ -16,6 +16,7 @@ import {
     resolveEffectiveRole,
 } from '../src/lib/authCore';
 import { createQrToken, createStudentBackendAuthToken, getProjectorPinInfo } from '../src/lib/qrSecurity';
+import { checkRateLimit } from '../src/lib/rateLimit';
 import { computeStudentAttendanceFromData, type RegisteredStudent, type Session } from '../src/lib/db';
 
 process.env.JWT_SECRET = 'test-jwt-secret-for-unit-tests-123456';
@@ -311,4 +312,14 @@ test('Student attendance computation respects targeted class/division and closed
     assert.equal(overview.totalPresent, 1);
     assert.equal(overview.totalAbsent, 0);
     assert.equal(overview.attendancePercentage, 100);
+});
+
+test('Rate limiter blocks excessive requests within the time window', () => {
+    const key = `test-limit-${Date.now()}`;
+    assert.equal(checkRateLimit(key, 3, 60_000).allowed, true);
+    assert.equal(checkRateLimit(key, 3, 60_000).allowed, true);
+    assert.equal(checkRateLimit(key, 3, 60_000).allowed, true);
+    const blocked = checkRateLimit(key, 3, 60_000);
+    assert.equal(blocked.allowed, false);
+    assert.ok(blocked.retryAfterSeconds >= 1);
 });

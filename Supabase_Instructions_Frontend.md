@@ -186,17 +186,25 @@ CREATE TABLE IF NOT EXISTS timetable_overrides (
 CREATE INDEX IF NOT EXISTS idx_timetable_overrides_teacher_date ON timetable_overrides (teacher_id, override_date);
 ```
 
-### 7. Fix Row Level Security (RLS) for Server-Side Access
-Because the Next.js API routes and Express backend authenticate users with your app's own JWTs (not Supabase Auth), Supabase blocks requests using the `anon` key if RLS is turned on without policies.
+### 7. Row Level Security (RLS) for Server-Side Access (Important!)
+Because the Next.js API routes and Express backend authenticate users with your app's own JWTs (not Supabase Auth), **do not rely on the public `NEXT_PUBLIC_SUPABASE_ANON_KEY` with RLS disabled in production**, since `NEXT_PUBLIC_*` keys are exposed in browser JavaScript.
 
-Run this in **Supabase SQL Editor** to disable RLS on these tables (or set `SUPABASE_SERVICE_ROLE_KEY` in your Vercel & Render server environment variables):
+**Recommended Production Setup (Secure):**
+1. Keep Row Level Security **ENABLED** on all tables (with no public/anon policies) so direct browser/API access with the `anon` key is blocked:
 ```sql
-ALTER TABLE users DISABLE ROW LEVEL SECURITY;
-ALTER TABLE sessions_dashboard DISABLE ROW LEVEL SECURITY;
-ALTER TABLE students_registry DISABLE ROW LEVEL SECURITY;
-ALTER TABLE student_accounts DISABLE ROW LEVEL SECURITY;
-ALTER TABLE attendees DISABLE ROW LEVEL SECURITY;
-ALTER TABLE timetables DISABLE ROW LEVEL SECURITY;
-ALTER TABLE timetable_entries DISABLE ROW LEVEL SECURITY;
-ALTER TABLE timetable_overrides DISABLE ROW LEVEL SECURITY;
+ALTER TABLE users ENABLE ROW LEVEL SECURITY;
+ALTER TABLE sessions_dashboard ENABLE ROW LEVEL SECURITY;
+ALTER TABLE students_registry ENABLE ROW LEVEL SECURITY;
+ALTER TABLE student_accounts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE attendees ENABLE ROW LEVEL SECURITY;
+ALTER TABLE timetables ENABLE ROW LEVEL SECURITY;
+ALTER TABLE timetable_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE timetable_overrides ENABLE ROW LEVEL SECURITY;
+```
+2. Set `SUPABASE_SERVICE_ROLE_KEY` in your **server-only** environment variables (Vercel & Render — never prefix with `NEXT_PUBLIC_`).
+
+*(Local dev fallback only, if not using `SUPABASE_SERVICE_ROLE_KEY`:)*
+```sql
+-- Only for local testing without SUPABASE_SERVICE_ROLE_KEY:
+-- ALTER TABLE users DISABLE ROW LEVEL SECURITY;
 ```

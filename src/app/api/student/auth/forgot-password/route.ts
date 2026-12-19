@@ -9,8 +9,18 @@ import {
 } from '@/lib/db';
 import { hashPassword } from '@/lib/auth';
 import { hashResetToken } from '@/lib/studentAuth';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 export async function POST(request: NextRequest) {
+    const ip = getClientIp(request);
+    const limit = checkRateLimit(`student-forgot:${ip}`, 15, 15 * 60 * 1000);
+    if (!limit.allowed) {
+        return NextResponse.json(
+            { error: `Too many password reset requests. Retry in ${limit.retryAfterSeconds}s.` },
+            { status: 429 }
+        );
+    }
+
     try {
         const body = await request.json();
         const { action } = body;
@@ -90,10 +100,11 @@ export async function POST(request: NextRequest) {
             }
 
             const providedHash = hashResetToken(String(resetCode));
-            const matches = crypto.timingSafeEqual(
-                Buffer.from(providedHash, 'utf8'),
-                Buffer.from(account.reset_token_hash, 'utf8')
-            );
+            const providedBuf = Buffer.from(providedHash, 'utf8');
+            const expectedBuf = Buffer.from(account.reset_token_hash, 'utf8');
+            const matches =
+                providedBuf.length === expectedBuf.length &&
+                crypto.timingSafeEqual(providedBuf, expectedBuf);
 
             if (!matches) {
                 return NextResponse.json(
