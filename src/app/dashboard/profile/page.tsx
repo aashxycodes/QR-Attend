@@ -17,8 +17,6 @@ interface UserProfile {
     created_at: string;
 }
 
-// interface
-
 interface ProfileStats {
     totalSessions: number;
     totalAttendees: number;

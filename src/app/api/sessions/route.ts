@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
 import { getAuthUser } from '@/lib/auth';
-import { createSession, getSessionsWithCounts, updateSessionStatus, getRegistryFilterOptions } from '@/lib/db';
+import { createSession, getSessionsWithCounts, updateSessionStatus, getRegistryFilterOptions, deleteAllSessionsByCreator } from '@/lib/db';
 
 export async function GET() {
     const user = await getAuthUser();
@@ -67,5 +67,18 @@ export async function POST(request: NextRequest) {
     } catch (error) {
         console.error('Create session error:', error);
         return NextResponse.json({ error: 'Failed to create session' }, { status: 500 });
+    }
+}
+
+export async function DELETE() {
+    const user = await getAuthUser();
+    if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+
+    try {
+        const deletedCount = await deleteAllSessionsByCreator(user.userId);
+        return NextResponse.json({ message: 'All sessions cleared', deletedCount });
+    } catch (error) {
+        console.error('Clear all sessions error:', error);
+        return NextResponse.json({ error: 'Failed to clear sessions' }, { status: 500 });
     }
 }

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Plus, Users, Calendar, Inbox, ArrowRight } from '@/app/components/Icons';
+import { Plus, Users, Calendar, Inbox, ArrowRight, Trash2, AlertTriangle } from '@/app/components/Icons';
 
 interface Session {
     id: string;
@@ -54,6 +54,9 @@ export default function DashboardPage() {
     const [user, setUser] = useState<UserInfo | null>(null);
     const [loading, setLoading] = useState(true);
     const [showModal, setShowModal] = useState(false);
+    const [showClearAllModal, setShowClearAllModal] = useState(false);
+    const [clearingAll, setClearingAll] = useState(false);
+    const [clearError, setClearError] = useState('');
 
     const [newTitle, setNewTitle] = useState('');
     const [newSubject, setNewSubject] = useState('');
@@ -129,6 +132,26 @@ export default function DashboardPage() {
         }
     };
 
+    const handleClearAllSessions = async () => {
+        setClearError('');
+        setClearingAll(true);
+        try {
+            const res = await fetch('/api/sessions', { method: 'DELETE' });
+            const data = await res.json();
+            if (!res.ok) {
+                setClearError(data.error || 'Failed to clear sessions.');
+                return;
+            }
+            setShowClearAllModal(false);
+            setSessions([]);
+            fetchData();
+        } catch {
+            setClearError('Failed to clear sessions.');
+        } finally {
+            setClearingAll(false);
+        }
+    };
+
     if (loading) {
         return (
             <div className="loading-container" style={{ minHeight: '100vh' }}>
@@ -183,6 +206,19 @@ export default function DashboardPage() {
 
                     <div className="section-header-row">
                         <h2 className="section-title">Recent Sessions</h2>
+                        {sessions.length > 0 && (
+                            <button
+                                type="button"
+                                className="btn btn-danger btn-sm"
+                                onClick={() => {
+                                    setClearError('');
+                                    setShowClearAllModal(true);
+                                }}
+                            >
+                                <Trash2 size={14} />
+                                Clear All
+                            </button>
+                        )}
                     </div>
 
                     {sessions.length === 0 ? (
@@ -394,6 +430,47 @@ export default function DashboardPage() {
                                 </button>
                             </div>
                         </form>
+                    </div>
+                </div>
+            )}
+
+            {showClearAllModal && (
+                <div
+                    className="modal-overlay"
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget && !clearingAll) setShowClearAllModal(false);
+                    }}
+                >
+                    <div className="modal" style={{ maxWidth: 440 }}>
+                        <h2>Clear All Sessions</h2>
+                        <p style={{ color: 'var(--text-secondary)', fontSize: '0.9rem', lineHeight: 1.6 }}>
+                            Are you sure you want to permanently delete all <strong>{sessions.length}</strong> session{sessions.length === 1 ? '' : 's'} and their attendance records? This action cannot be undone.
+                        </p>
+                        {clearError && (
+                            <div className="alert alert-error" style={{ marginTop: 16, marginBottom: 0 }}>
+                                <span className="alert-icon"><AlertTriangle size={16} /></span>
+                                {clearError}
+                            </div>
+                        )}
+                        <div className="modal-actions">
+                            <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => setShowClearAllModal(false)}
+                                disabled={clearingAll}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-danger"
+                                onClick={handleClearAllSessions}
+                                disabled={clearingAll}
+                            >
+                                <Trash2 size={14} />
+                                {clearingAll ? 'Clearing...' : 'Clear All'}
+                            </button>
+                        </div>
                     </div>
                 </div>
             )}

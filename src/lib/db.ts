@@ -208,6 +208,17 @@ export async function deleteSession(id: string): Promise<void> {
     if (error) throw error;
 }
 
+export async function deleteAllSessionsByCreator(creatorId: string): Promise<number> {
+    const { data, error } = await supabase
+        .from('sessions_dashboard')
+        .delete()
+        .eq('creator_id', creatorId)
+        .select('id');
+
+    if (error) throw error;
+    return data?.length || 0;
+}
+
 // --- Attendee helpers ---
 export interface Attendee {
     id: string;
