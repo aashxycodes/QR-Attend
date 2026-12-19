@@ -1,7 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import path from 'node:path';
-import { pathToFileURL } from 'node:url';
 import {
     TIMETABLE_CSV_TEMPLATE,
     validateTimetableCsv,
@@ -200,7 +199,7 @@ test('Weekly resolution sorts chronologically and applies date-wise overrides wi
 });
 
 test('Auth JWT roles, password hashing, and cross-secret QR verification work end-to-end', async () => {
-    const backendQrPath = pathToFileURL(path.resolve(process.cwd(), 'secure-backend/utils/qrSecurity.js')).href;
+    const backendQrPath = path.resolve(process.cwd(), 'secure-backend/utils/qrSecurity.js');
     const backendQr = await import(backendQrPath) as {
         verifyQrToken: (token: string, expectedSessionId?: string) => { valid: boolean; payload?: { sid: string } };
         verifyStudentAuthToken: (authHeader: string) => { valid: boolean; student?: { studentId: string; fullName: string } };
