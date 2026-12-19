@@ -1,25 +1,23 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import {
     TIMETABLE_CSV_TEMPLATE,
     validateTimetableCsv,
     resolveScheduleForDate,
     type TimetableEntryLike,
     type TimetableOverrideLike,
-} from '../src/lib/timetable.ts';
+} from '../src/lib/timetable';
 import {
     createToken,
     verifyToken,
     hashPassword,
     verifyPassword,
     resolveEffectiveRole,
-} from '../src/lib/auth.ts';
-import { createQrToken, createStudentBackendAuthToken, getProjectorPinInfo } from '../src/lib/qrSecurity.ts';
-import { computeStudentAttendanceFromData, type RegisteredStudent, type Session } from '../src/lib/db.ts';
-
-const require = createRequire(import.meta.url);
-const backendQr = require('../secure-backend/utils/qrSecurity.js');
+} from '../src/lib/authCore';
+import { createQrToken, createStudentBackendAuthToken, getProjectorPinInfo } from '../src/lib/qrSecurity';
+import { computeStudentAttendanceFromData, type RegisteredStudent, type Session } from '../src/lib/db';
 
 process.env.JWT_SECRET = 'test-jwt-secret-for-unit-tests-123456';
 process.env.QR_SIGNING_SECRET = 'test-qr-secret-for-unit-tests-123456';
@@ -202,6 +200,13 @@ test('Weekly resolution sorts chronologically and applies date-wise overrides wi
 });
 
 test('Auth JWT roles, password hashing, and cross-secret QR verification work end-to-end', async () => {
+    const backendQrPath = pathToFileURL(path.resolve(process.cwd(), 'secure-backend/utils/qrSecurity.js')).href;
+    const backendQr = await import(backendQrPath) as {
+        verifyQrToken: (token: string, expectedSessionId?: string) => { valid: boolean; payload?: { sid: string } };
+        verifyStudentAuthToken: (authHeader: string) => { valid: boolean; student?: { studentId: string; fullName: string } };
+        verifyProjectorPin: (sessionId: string, providedPin: string) => boolean;
+    };
+
     const pwHash = hashPassword('SecretPass123');
     assert.equal(verifyPassword('SecretPass123', pwHash), true);
     assert.equal(verifyPassword('WrongPass', pwHash), false);
@@ -219,7 +224,7 @@ test('Auth JWT roles, password hashing, and cross-secret QR verification work en
     const { token: qrToken } = createQrToken('sess-123');
     const qrCheck = backendQr.verifyQrToken(qrToken, 'sess-123');
     assert.equal(qrCheck.valid, true);
-    assert.equal(qrCheck.payload.sid, 'sess-123');
+    assert.equal(qrCheck.payload?.sid, 'sess-123');
 
     // Wrong session ID is rejected
     const wrongSessionCheck = backendQr.verifyQrToken(qrToken, 'sess-999');
@@ -233,7 +238,7 @@ test('Auth JWT roles, password hashing, and cross-secret QR verification work en
     const stuToken = createStudentBackendAuthToken('STU2026001', 'Aarav Sharma');
     const stuCheck = backendQr.verifyStudentAuthToken(`Bearer ${stuToken}`);
     assert.equal(stuCheck.valid, true);
-    assert.equal(stuCheck.student.studentId, 'STU2026001');
+    assert.equal(stuCheck.student?.studentId, 'STU2026001');
 
     // Projector PIN matches backend verification
     const { pin } = getProjectorPinInfo('sess-123');
