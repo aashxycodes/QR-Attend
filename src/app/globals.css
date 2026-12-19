@@ -1,77 +1,91 @@
 /* ================================================================
-   DESIGN SYSTEM — Charcoal & Emerald Theme (Dark + Light Mode)
+   DESIGN SYSTEM — Royal Navy, Mint, Olive & Lavender Theme
+   Palette: #1E3888 · #DDF8E8 · #25291C · #8A7E72 · #D1B1CB
    ================================================================ */
 
 :root,
 [data-theme='dark'] {
-  --bg-primary: #090b0d;
-  --bg-secondary: #101317;
-  --bg-tertiary: #161a1f;
-  --bg-card: rgba(18, 22, 27, 0.82);
-  --bg-card-solid: #12161b;
-  --bg-card-hover: #181d24;
-  --bg-surface: #1d232b;
-  --bg-elevated: #171c22;
-  --bg-glass: rgba(16, 20, 25, 0.72);
+  --bg-primary: #171a11;
+  --bg-secondary: #1e2217;
+  --bg-tertiary: #25291C;
+  --bg-card: rgba(37, 41, 28, 0.84);
+  --bg-card-solid: #25291C;
+  --bg-card-hover: #2d3222;
+  --bg-surface: #323726;
+  --bg-elevated: #2b3021;
+  --bg-glass: rgba(25, 28, 19, 0.82);
 
-  --text-primary: #f8fafc;
-  --text-secondary: #cbd5e1;
-  --text-muted: #94a3b8;
+  --text-primary: #DDF8E8;
+  --text-secondary: #cbe2d5;
+  --text-muted: #b3a79b;
 
-  --accent-primary: #34d399;
-  --accent-primary-solid: #10b981;
-  --accent-primary-hover: #059669;
-  --accent-primary-muted: rgba(16, 185, 129, 0.14);
-  --accent-secondary: #14b8a6;
-  --accent-warning: #f59e0b;
-  --accent-danger: #f87171;
-  --accent-danger-solid: #ef4444;
-  --accent-danger-muted: rgba(239, 68, 68, 0.14);
-  --accent-success: #34d399;
-  --accent-success-muted: rgba(16, 185, 129, 0.14);
+  --accent-primary: #D1B1CB;
+  --accent-primary-solid: #1E3888;
+  --accent-primary-hover: #2a49a8;
+  --accent-primary-muted: rgba(209, 177, 203, 0.16);
+  --accent-secondary: #DDF8E8;
+  --accent-warning: #e7b86a;
+  --accent-danger: #f08a8a;
+  --accent-danger-solid: #c94040;
+  --accent-danger-muted: rgba(201, 64, 64, 0.16);
+  --accent-success: #DDF8E8;
+  --accent-success-muted: rgba(221, 248, 232, 0.14);
 
-  --border-primary: #262c34;
-  --border-secondary: #1b2027;
-  --border-hover: #374151;
+  --border-primary: rgba(138, 126, 114, 0.45);
+  --border-secondary: rgba(138, 126, 114, 0.24);
+  --border-hover: #8A7E72;
+  --border-accent: rgba(209, 177, 203, 0.34);
+  --border-success: rgba(221, 248, 232, 0.28);
+  --border-danger: rgba(240, 138, 138, 0.3);
+  --border-warning: rgba(231, 184, 106, 0.3);
+  --brand-gradient: linear-gradient(135deg, #1E3888, #3859bd);
+  --progress-gradient: linear-gradient(90deg, #1E3888, #D1B1CB);
 
-  --shadow-card: 0 8px 30px rgba(0, 0, 0, 0.35);
-  --bg-radial: radial-gradient(circle at 18% 0%, rgba(16, 185, 129, 0.12), transparent 46%),
-               radial-gradient(circle at 85% 15%, rgba(20, 184, 166, 0.07), transparent 40%);
+  --shadow-card: 0 8px 30px rgba(15, 17, 11, 0.45);
+  --bg-radial: radial-gradient(circle at 18% 0%, rgba(30, 56, 136, 0.32), transparent 48%),
+               radial-gradient(circle at 85% 15%, rgba(209, 177, 203, 0.15), transparent 42%);
 }
 
 [data-theme='light'] {
-  --bg-primary: #f8fafc;
-  --bg-secondary: #f1f5f9;
-  --bg-tertiary: #e2e8f0;
-  --bg-card: rgba(255, 255, 255, 0.88);
+  --bg-primary: #DDF8E8;
+  --bg-secondary: #eefbf3;
+  --bg-tertiary: #ccebd9;
+  --bg-card: rgba(255, 255, 255, 0.86);
   --bg-card-solid: #ffffff;
-  --bg-card-hover: #f8fafc;
-  --bg-surface: #f1f5f9;
+  --bg-card-hover: #f5fcf8;
+  --bg-surface: #eaf8f0;
   --bg-elevated: #ffffff;
-  --bg-glass: rgba(255, 255, 255, 0.82);
+  --bg-glass: rgba(221, 248, 232, 0.84);
 
-  --text-primary: #0f172a;
-  --text-secondary: #334155;
-  --text-muted: #64748b;
+  --text-primary: #25291C;
+  --text-secondary: #3f4532;
+  --text-muted: #62584f;
 
-  --accent-primary: #059669;
-  --accent-primary-solid: #059669;
-  --accent-primary-hover: #047857;
-  --accent-primary-muted: rgba(5, 150, 105, 0.12);
-  --accent-secondary: #0d9488;
-  --accent-warning: #d97706;
-  --accent-danger: #dc2626;
-  --accent-danger-solid: #dc2626;
-  --accent-danger-muted: rgba(220, 38, 38, 0.1);
-  --accent-success: #059669;
-  --accent-success-muted: rgba(5, 150, 105, 0.12);
+  --accent-primary: #1E3888;
+  --accent-primary-solid: #1E3888;
+  --accent-primary-hover: #162a68;
+  --accent-primary-muted: rgba(30, 56, 136, 0.11);
+  --accent-secondary: #8A7E72;
+  --accent-warning: #b7791f;
+  --accent-danger: #b83232;
+  --accent-danger-solid: #b83232;
+  --accent-danger-muted: rgba(184, 50, 50, 0.11);
+  --accent-success: #1b6b4a;
+  --accent-success-muted: rgba(27, 107, 74, 0.12);
 
-  --border-primary: #cbd5e1;
-  --border-secondary: #e2e8f0;
-  --border-hover: #94a3b8;
+  --border-primary: rgba(138, 126, 114, 0.45);
+  --border-secondary: rgba(138, 126, 114, 0.24);
+  --border-hover: #8A7E72;
+  --border-accent: rgba(30, 56, 136, 0.28);
+  --border-success: rgba(27, 107, 74, 0.28);
+  --border-danger: rgba(184, 50, 50, 0.28);
+  --border-warning: rgba(183, 121, 31, 0.28);
+  --brand-gradient: linear-gradient(135deg, #1E3888, #3050b3);
+  --progress-gradient: linear-gradient(90deg, #1E3888, #3b59b5);
 
-  --shadow-card: 0 6px 24px rgba(15, 23, 42, 0.06);
-  --bg-radial: radial-gradient(circle at 15% 0%, rgba(16, 185, 129, 0.08), transparent 46%);
+  --shadow-card: 0 6px 24px rgba(37, 41, 28, 0.08);
+  --bg-radial: radial-gradient(circle at 15% 0%, rgba(30, 56, 136, 0.10), transparent 46%),
+               radial-gradient(circle at 85% 15%, rgba(209, 177, 203, 0.30), transparent 42%);
 }
 
 :root {
@@ -127,7 +141,7 @@ a:hover {
 }
 
 ::selection {
-  background: rgba(16, 185, 129, 0.3);
+  background: rgba(209, 177, 203, 0.34);
   color: var(--text-primary);
 }
 
@@ -265,20 +279,20 @@ a:hover {
 .status-badge.active {
   background: var(--accent-success-muted);
   color: var(--accent-success);
-  border: 1px solid rgba(16, 185, 129, 0.28);
+  border: 1px solid var(--border-success);
 }
 
 .status-badge.absent,
 .status-badge.closed {
   background: var(--accent-danger-muted);
   color: var(--accent-danger);
-  border: 1px solid rgba(239, 68, 68, 0.28);
+  border: 1px solid var(--border-danger);
 }
 
 .status-badge.expired {
-  background: rgba(245, 158, 11, 0.14);
+  background: rgba(231, 184, 106, 0.15);
   color: var(--accent-warning);
-  border: 1px solid rgba(245, 158, 11, 0.28);
+  border: 1px solid var(--border-warning);
 }
 
 .progress-track {
@@ -292,12 +306,12 @@ a:hover {
 .progress-fill {
   height: 100%;
   border-radius: 9999px;
-  background: linear-gradient(90deg, var(--accent-primary-hover), var(--accent-primary));
+  background: var(--progress-gradient);
   transition: width 0.5s ease;
 }
 
 .progress-fill.danger {
-  background: linear-gradient(90deg, #dc2626, #f87171);
+  background: linear-gradient(90deg, var(--accent-danger-solid), var(--accent-danger));
 }
 
 /* ================================================================
@@ -364,7 +378,7 @@ a:hover {
 }
 
 .btn-danger:hover:not(:disabled) {
-  background: #dc2626;
+  background: #a52828;
   color: #ffffff;
 }
 
@@ -429,7 +443,7 @@ a:hover {
 
 .input:focus,
 .select:focus {
-  border-color: var(--accent-primary-solid);
+  border-color: var(--accent-primary);
   box-shadow: 0 0 0 3px var(--accent-primary-muted);
 }
 
@@ -559,7 +573,7 @@ a:hover {
 .navbar-brand .brand-icon {
   width: 30px;
   height: 30px;
-  background: linear-gradient(135deg, var(--accent-primary-hover), var(--accent-primary-solid));
+  background: var(--brand-gradient);
   border-radius: var(--radius-sm);
   display: flex;
   align-items: center;
@@ -907,7 +921,7 @@ a:hover {
   width: 38px;
   height: 38px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent-primary-hover), var(--accent-primary-solid));
+  background: var(--brand-gradient);
   color: #ffffff;
   font-weight: 700;
   font-size: 0.85rem;
@@ -916,7 +930,7 @@ a:hover {
   justify-content: center;
   overflow: hidden;
   flex-shrink: 0;
-  border: 1px solid rgba(16, 185, 129, 0.35);
+  border: 1px solid var(--border-accent);
 }
 
 .student-avatar img {
@@ -962,7 +976,7 @@ a:hover {
 .student-nav-link.is-active {
   background: var(--accent-primary-muted);
   color: var(--accent-primary);
-  border-color: rgba(16, 185, 129, 0.25);
+  border-color: var(--border-accent);
 }
 
 .student-nav-link.danger:hover {
@@ -1607,7 +1621,7 @@ a:hover {
 .scanner-reticle {
   width: 210px;
   height: 210px;
-  border: 2px solid rgba(16, 185, 129, 0.85);
+  border: 2px solid var(--accent-primary);
   border-radius: 14px;
   box-shadow: 0 0 0 9999px rgba(0, 0, 0, 0.35);
 }
@@ -1658,7 +1672,7 @@ a:hover {
   width: 22px;
   height: 22px;
   border: 2px solid var(--border-primary);
-  border-top-color: var(--accent-primary-solid);
+  border-top-color: var(--accent-primary);
   border-radius: 50%;
   animation: spin 0.6s linear infinite;
 }
@@ -1745,7 +1759,7 @@ a:hover {
   margin-top: 20px;
   padding: 16px;
   background: var(--accent-success-muted);
-  border: 1px solid rgba(16, 185, 129, 0.25);
+  border: 1px solid var(--border-success);
   border-radius: var(--radius-md);
 }
 
@@ -1766,13 +1780,13 @@ a:hover {
 .alert-error {
   background: var(--accent-danger-muted);
   color: var(--accent-danger);
-  border: 1px solid rgba(239, 68, 68, 0.28);
+  border: 1px solid var(--border-danger);
 }
 
 .alert-success {
   background: var(--accent-success-muted);
   color: var(--accent-success);
-  border: 1px solid rgba(16, 185, 129, 0.28);
+  border: 1px solid var(--border-success);
 }
 
 .alert-icon {
@@ -1848,7 +1862,7 @@ a:hover {
   width: 64px;
   height: 64px;
   border-radius: 50%;
-  background: linear-gradient(135deg, var(--accent-primary-hover), var(--accent-primary-solid));
+  background: var(--brand-gradient);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1960,15 +1974,15 @@ a:hover {
 }
 
 .toast-success {
-  background: #064e3b;
-  color: #d1fae5;
-  border: 1px solid #10b981;
+  background: #1E3888;
+  color: #DDF8E8;
+  border: 1px solid #D1B1CB;
 }
 
 .toast-error {
-  background: #7f1d1d;
+  background: #6b1d1d;
   color: #fee2e2;
-  border: 1px solid #ef4444;
+  border: 1px solid #f08a8a;
 }
 
 .toast-icon {

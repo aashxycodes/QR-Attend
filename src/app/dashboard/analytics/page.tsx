@@ -3,6 +3,7 @@
 import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { TrendingUp, PieChart, Users } from '@/app/components/Icons';
+import { useTheme } from '@/app/providers';
 import {
     Chart as ChartJS,
     CategoryScale,
@@ -49,6 +50,7 @@ interface AnalyticsData {
 }
 
 export default function AnalyticsPage() {
+    const { theme } = useTheme();
     const [data, setData] = useState<AnalyticsData | null>(null);
     const [loading, setLoading] = useState(true);
     const router = useRouter();
@@ -79,6 +81,10 @@ export default function AnalyticsPage() {
 
     if (!data) return null;
 
+    const isDark = theme === 'dark';
+    const tickColor = isDark ? '#b3a79b' : '#62584f';
+    const gridColor = isDark ? 'rgba(138, 126, 114, 0.16)' : 'rgba(138, 126, 114, 0.18)';
+
     const chartOptions = {
         responsive: true,
         maintainAspectRatio: false,
@@ -87,12 +93,12 @@ export default function AnalyticsPage() {
         },
         scales: {
             x: {
-                grid: { color: 'rgba(148, 163, 184, 0.08)' },
-                ticks: { color: '#94a3b8', font: { family: 'Inter, sans-serif' } },
+                grid: { color: gridColor },
+                ticks: { color: tickColor, font: { family: 'Inter, sans-serif' } },
             },
             y: {
-                grid: { color: 'rgba(148, 163, 184, 0.08)' },
-                ticks: { color: '#94a3b8', font: { family: 'Inter, sans-serif' } },
+                grid: { color: gridColor },
+                ticks: { color: tickColor, font: { family: 'Inter, sans-serif' } },
                 beginAtZero: true,
             },
         },
@@ -106,13 +112,13 @@ export default function AnalyticsPage() {
         datasets: [{
             label: 'Check-ins',
             data: data.dailyTrend.map(d => d.count),
-            borderColor: '#10b981',
-            backgroundColor: 'rgba(16, 185, 129, 0.14)',
+            borderColor: isDark ? '#D1B1CB' : '#1E3888',
+            backgroundColor: isDark ? 'rgba(209, 177, 203, 0.16)' : 'rgba(30, 56, 136, 0.12)',
             fill: true,
             tension: 0.35,
             pointRadius: 4,
-            pointBackgroundColor: '#10b981',
-            pointBorderColor: '#090b0d',
+            pointBackgroundColor: isDark ? '#DDF8E8' : '#1E3888',
+            pointBorderColor: isDark ? '#25291C' : '#ffffff',
             pointBorderWidth: 2,
             pointHoverRadius: 6,
         }],
@@ -123,8 +129,8 @@ export default function AnalyticsPage() {
         datasets: [{
             label: 'Attendees',
             data: data.sessions.slice(0, 10).map(s => s.attendeeCount),
-            backgroundColor: '#10b981',
-            hoverBackgroundColor: '#34d399',
+            backgroundColor: isDark ? '#D1B1CB' : '#1E3888',
+            hoverBackgroundColor: isDark ? '#DDF8E8' : '#2a49a8',
             borderRadius: 6,
             borderSkipped: false,
         }],
@@ -136,7 +142,7 @@ export default function AnalyticsPage() {
         labels: ['Active', 'Closed / Expired'],
         datasets: [{
             data: [activeCount, closedCount],
-            backgroundColor: ['#10b981', '#ef4444'],
+            backgroundColor: isDark ? ['#DDF8E8', '#8A7E72'] : ['#1E3888', '#D1B1CB'],
             borderWidth: 0,
             hoverOffset: 4,
         }],
@@ -199,7 +205,7 @@ export default function AnalyticsPage() {
                                         plugins: {
                                             legend: {
                                                 position: 'bottom',
-                                                labels: { color: '#94a3b8', font: { family: 'Inter, sans-serif' }, padding: 20 },
+                                                labels: { color: tickColor, font: { family: 'Inter, sans-serif' }, padding: 20 },
                                             },
                                         },
                                     }}

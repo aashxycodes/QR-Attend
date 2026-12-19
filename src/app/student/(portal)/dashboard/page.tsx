@@ -13,6 +13,7 @@ import {
 } from 'chart.js';
 import { Doughnut, Bar } from 'react-chartjs-2';
 import { QrCode, TrendingUp, PieChart, Inbox, ArrowRight } from '@/app/components/Icons';
+import { useTheme } from '@/app/providers';
 import { useStudentPortal } from '../layout';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, ArcElement, Tooltip, Legend);
@@ -54,6 +55,7 @@ interface DashboardResponse {
 
 export default function StudentDashboardPage() {
     const { student } = useStudentPortal();
+    const { theme } = useTheme();
     const [data, setData] = useState<DashboardResponse | null>(null);
     const [loading, setLoading] = useState(true);
 
@@ -89,12 +91,18 @@ export default function StudentDashboardPage() {
         attendancePercentage: 0,
     };
 
+    const isDark = theme === 'dark';
+    const tickColor = isDark ? '#b3a79b' : '#62584f';
+    const gridColor = isDark ? 'rgba(138, 126, 114, 0.16)' : 'rgba(138, 126, 114, 0.18)';
+    const presentColor = isDark ? '#DDF8E8' : '#1E3888';
+    const absentColor = isDark ? '#f08a8a' : '#b83232';
+
     const doughnutData = {
         labels: ['Present', 'Absent'],
         datasets: [
             {
                 data: [overview.totalPresent, overview.totalAbsent],
-                backgroundColor: ['#10b981', '#ef4444'],
+                backgroundColor: [presentColor, absentColor],
                 borderWidth: 0,
                 hoverOffset: 6,
             },
@@ -108,13 +116,13 @@ export default function StudentDashboardPage() {
             {
                 label: 'Present',
                 data: monthlyLabels.map((m) => m.present),
-                backgroundColor: '#10b981',
+                backgroundColor: presentColor,
                 borderRadius: 6,
             },
             {
                 label: 'Absent',
                 data: monthlyLabels.map((m) => m.absent),
-                backgroundColor: '#ef4444',
+                backgroundColor: absentColor,
                 borderRadius: 6,
             },
         ],
@@ -209,7 +217,7 @@ export default function StudentDashboardPage() {
                                     plugins: {
                                         legend: {
                                             position: 'bottom',
-                                            labels: { color: '#94a3b8', padding: 18 },
+                                            labels: { color: tickColor, padding: 18 },
                                         },
                                     },
                                 }}
@@ -237,17 +245,17 @@ export default function StudentDashboardPage() {
                                     plugins: {
                                         legend: {
                                             position: 'bottom',
-                                            labels: { color: '#94a3b8' },
+                                            labels: { color: tickColor },
                                         },
                                     },
                                     scales: {
                                         x: {
-                                            grid: { color: 'rgba(148, 163, 184, 0.08)' },
-                                            ticks: { color: '#94a3b8' },
+                                            grid: { color: gridColor },
+                                            ticks: { color: tickColor },
                                         },
                                         y: {
-                                            grid: { color: 'rgba(148, 163, 184, 0.08)' },
-                                            ticks: { color: '#94a3b8' },
+                                            grid: { color: gridColor },
+                                            ticks: { color: tickColor },
                                             beginAtZero: true,
                                         },
                                     },

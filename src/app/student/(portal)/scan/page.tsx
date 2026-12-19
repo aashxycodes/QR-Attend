@@ -366,9 +366,9 @@ export default function StudentScanPage() {
                                 justifyContent: 'center',
                                 padding: 24,
                                 textAlign: 'center',
-                                color: '#cbd5e1',
+                                color: '#DDF8E8',
                             }}>
-                                <QrCode size={42} color="#10b981" />
+                                <QrCode size={42} color="#D1B1CB" />
                                 <p style={{ marginTop: 12, fontSize: '0.9rem' }}>
                                     Click <strong>Start Camera</strong> and point at the session QR code.
                                 </p>
