@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import Navbar from './components/Navbar';
-import { QrCode, Shield, BarChart3, GraduationCap, ArrowRight } from './components/Icons';
+import { QrCode, Shield, BarChart3, GraduationCap, BookOpen, ArrowRight } from './components/Icons';
 
 export default function HomePage() {
     return (
@@ -24,8 +24,12 @@ export default function HomePage() {
                                     <GraduationCap size={18} />
                                     Student Portal
                                 </Link>
+                                <Link href="/teacher/login" className="btn btn-secondary btn-lg">
+                                    <BookOpen size={18} />
+                                    Teacher Portal
+                                </Link>
                                 <Link href="/login" className="btn btn-secondary btn-lg">
-                                    Admin / Faculty
+                                    Admin Sign In
                                     <span className="btn-icon"><ArrowRight size={16} /></span>
                                 </Link>
                             </div>

@@ -3,7 +3,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { Plus, Users, Calendar, Inbox, ArrowRight, Trash2, AlertTriangle } from '@/app/components/Icons';
+import { Plus, Users, Calendar, Inbox, ArrowRight, Trash2, AlertTriangle, BookOpen } from '@/app/components/Icons';
 
 interface Session {
     id: string;
@@ -177,6 +177,10 @@ export default function DashboardPage() {
                             <Link href="/dashboard/students" className="btn btn-secondary">
                                 <Users size={16} />
                                 Student Registry
+                            </Link>
+                            <Link href="/dashboard/teachers" className="btn btn-secondary">
+                                <BookOpen size={16} />
+                                Teachers
                             </Link>
                             <button className="btn btn-primary" onClick={() => setShowModal(true)}>
                                 <span className="btn-icon"><Plus size={16} /></span>

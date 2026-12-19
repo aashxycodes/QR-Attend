@@ -1,4 +1,5 @@
 import { NextRequest } from 'next/server';
+import { getAuthUser } from '@/lib/auth';
 import { getSessionById, getAttendeesBySession } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
@@ -7,10 +8,18 @@ export async function GET(
     _request: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
+    const user = await getAuthUser();
+    if (!user) {
+        return new Response('Unauthorized', { status: 401 });
+    }
+
     const { id } = await params;
     const session = await getSessionById(id);
     if (!session) {
         return new Response('Session not found', { status: 404 });
+    }
+    if (session.creator_id !== user.userId && user.role !== 'admin') {
+        return new Response('Forbidden', { status: 403 });
     }
 
     const encoder = new TextEncoder();

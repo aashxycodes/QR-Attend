@@ -11,6 +11,7 @@ import {
     ClipboardCheck,
     Users,
     GraduationCap,
+    BookOpen,
     Sun,
     Moon,
 } from './Icons';
@@ -69,6 +70,7 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
         if (isLandingGuest) return null;
         if (path === '/dashboard/analytics') return 'analytics';
         if (path === '/dashboard/students') return 'students';
+        if (path === '/dashboard/teachers') return 'teachers';
         if (path === '/dashboard/profile') return 'profile';
         if (path.startsWith('/dashboard')) return 'dashboard';
         return null;
@@ -124,6 +126,10 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                             <GraduationCap size={15} />
                             Student Portal
                         </Link>
+                        <Link href="/teacher/login" className="nav-item-btn">
+                            <BookOpen size={15} />
+                            Teacher Portal
+                        </Link>
                         <Link href="/login" className="btn btn-primary btn-sm">
                             Admin Sign In
                         </Link>
@@ -146,6 +152,15 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                         >
                             <span className="nav-item-icon"><Users size={15} /></span>
                             <span className="nav-item-label">Students</span>
+                        </Link>
+
+                        <Link
+                            href="/dashboard/teachers"
+                            className={`nav-item-btn ${activeKey === 'teachers' ? 'is-active' : ''}`}
+                            id="nav-btn-teachers"
+                        >
+                            <span className="nav-item-icon"><BookOpen size={15} /></span>
+                            <span className="nav-item-label">Teachers</span>
                         </Link>
 
                         <Link
@@ -233,6 +248,10 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                             <span className="mobile-icon-box"><GraduationCap size={16} /></span>
                             <span className="mobile-title">Student Portal</span>
                         </Link>
+                        <Link href="/teacher/login" onClick={() => setMobileOpen(false)} className="mobile-nav-item">
+                            <span className="mobile-icon-box"><BookOpen size={16} /></span>
+                            <span className="mobile-title">Teacher Portal</span>
+                        </Link>
                         <Link
                             href="/login"
                             onClick={() => setMobileOpen(false)}
@@ -272,6 +291,15 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                             >
                                 <span className="mobile-icon-box"><Users size={16} /></span>
                                 <span className="mobile-title">Students</span>
+                            </Link>
+
+                            <Link
+                                href="/dashboard/teachers"
+                                onClick={() => setMobileOpen(false)}
+                                className={`mobile-nav-item ${activeKey === 'teachers' ? 'is-active' : ''}`}
+                            >
+                                <span className="mobile-icon-box"><BookOpen size={16} /></span>
+                                <span className="mobile-title">Teachers</span>
                             </Link>
 
                             <Link

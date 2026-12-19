@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { getAuthAdmin } from '@/lib/auth';
 import { updateRegisteredStudent, deleteRegisteredStudent } from '@/lib/db';
 
 export async function PATCH(
     request: NextRequest,
     { params }: { params: Promise<{ studentId: string }> }
 ) {
-    const user = await getAuthUser();
+    const user = await getAuthAdmin();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -35,7 +35,7 @@ export async function DELETE(
     _request: NextRequest,
     { params }: { params: Promise<{ studentId: string }> }
 ) {
-    const user = await getAuthUser();
+    const user = await getAuthAdmin();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }

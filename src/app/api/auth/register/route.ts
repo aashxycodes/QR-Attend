@@ -17,11 +17,11 @@ export async function POST(request: NextRequest) {
         }
 
         const hashed = hashPassword(password);
-        const user = await createUser(uuid(), name, email, hashed);
-        const token = await createToken(user.id, user.email, user.name);
+        const user = await createUser(uuid(), name, email, hashed, 'admin');
+        const token = await createToken(user.id, user.email, user.name, 'admin', null);
 
         const response = NextResponse.json({
-            user: { id: user.id, name: user.name, email: user.email, role: user.role },
+            user: { id: user.id, name: user.name, email: user.email, role: 'admin', teacherId: null },
             message: 'Registration successful'
         });
 

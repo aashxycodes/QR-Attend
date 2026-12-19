@@ -197,7 +197,7 @@ exports.markAttendance = async (req, res) => {
             .ilike('student_id', studentId)
             .maybeSingle();
 
-        if (!regError && !registeredStudent) {
+        if (regError || !registeredStudent) {
             return res.status(403).json({
                 status: 'error',
                 message: 'Your Student ID is not active in the central student registry.',

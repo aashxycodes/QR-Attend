@@ -25,6 +25,30 @@ export async function GET(
         session = { ...session, status: 'expired' };
     }
 
+    const authUser = await getAuthUser();
+
+    if (authUser && authUser.role === 'teacher' && session.creator_id !== authUser.userId) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+
+    if (!authUser || (session.creator_id !== authUser.userId && authUser.role !== 'admin')) {
+        return NextResponse.json({
+            session: {
+                id: session.id,
+                title: session.title,
+                subject: session.subject,
+                description: session.description,
+                target_class: session.target_class,
+                target_division: session.target_division,
+                target_department: session.target_department,
+                target_course: session.target_course,
+                status: session.status,
+                expires_at: session.expires_at,
+                created_at: session.created_at,
+            },
+        });
+    }
+
     const [attendeesList, expectedStudents] = await Promise.all([
         getAttendeesBySession(id),
         getStudentsMatchingSession(session),

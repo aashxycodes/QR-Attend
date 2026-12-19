@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { getAuthAdmin } from '@/lib/auth';
 import {
     listRegisteredStudents,
     createRegisteredStudent,
@@ -8,7 +8,7 @@ import {
 } from '@/lib/db';
 
 export async function GET() {
-    const user = await getAuthUser();
+    const user = await getAuthAdmin();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
@@ -18,7 +18,7 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-    const user = await getAuthUser();
+    const user = await getAuthAdmin();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }

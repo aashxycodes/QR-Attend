@@ -1,0 +1,79 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getAuthAdmin, hashPassword } from '@/lib/auth';
+import {
+    getTeacherByTeacherId,
+    updateTeacherByAdmin,
+    deleteTeacherByAdmin,
+} from '@/lib/db';
+
+export async function PATCH(
+    request: NextRequest,
+    { params }: { params: Promise<{ teacherId: string }> }
+) {
+    const admin = await getAuthAdmin();
+    if (!admin) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    try {
+        const { teacherId } = await params;
+        const decodedId = decodeURIComponent(teacherId);
+        const existing = await getTeacherByTeacherId(decodedId);
+        if (!existing) {
+            return NextResponse.json({ error: 'Teacher not found.' }, { status: 404 });
+        }
+
+        const body = await request.json();
+        const updates: Parameters<typeof updateTeacherByAdmin>[1] = {};
+
+        if (body.fullName !== undefined) updates.fullName = String(body.fullName);
+        if (body.email !== undefined) updates.email = String(body.email);
+        if (body.department !== undefined) updates.department = String(body.department);
+        if (body.phone !== undefined) updates.phone = String(body.phone);
+        if (body.institution !== undefined) updates.institution = String(body.institution);
+        if (typeof body.isActive === 'boolean') updates.isActive = body.isActive;
+        if (typeof body.newPassword === 'string' && body.newPassword.length > 0) {
+            if (body.newPassword.length < 6) {
+                return NextResponse.json({ error: 'Password must be at least 6 characters.' }, { status: 400 });
+            }
+            updates.passwordHash = hashPassword(body.newPassword);
+        }
+
+        const updated = await updateTeacherByAdmin(decodedId, updates);
+        return NextResponse.json({
+            teacher: {
+                id: updated.id,
+                teacherId: updated.teacher_id,
+                fullName: updated.name,
+                email: updated.email,
+                department: updated.department || '',
+                phone: updated.phone || '',
+                institution: updated.institution || '',
+                isActive: updated.is_active !== false,
+                createdAt: updated.created_at,
+            },
+        });
+    } catch (error) {
+        console.error('Update teacher error:', error);
+        return NextResponse.json({ error: 'Failed to update teacher account.' }, { status: 500 });
+    }
+}
+
+export async function DELETE(
+    _request: NextRequest,
+    { params }: { params: Promise<{ teacherId: string }> }
+) {
+    const admin = await getAuthAdmin();
+    if (!admin) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    try {
+        const { teacherId } = await params;
+        await deleteTeacherByAdmin(decodeURIComponent(teacherId));
+        return NextResponse.json({ message: 'Teacher account deleted.' });
+    } catch (error) {
+        console.error('Delete teacher error:', error);
+        return NextResponse.json({ error: 'Failed to delete teacher account.' }, { status: 500 });
+    }
+}

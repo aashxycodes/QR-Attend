@@ -1,11 +1,18 @@
 import React from 'react';
+import { redirect } from 'next/navigation';
 import Navbar from '@/app/components/Navbar';
+import { getAuthUser } from '@/lib/auth';
 
-export default function DashboardLayout({
+export default async function DashboardLayout({
     children,
 }: {
     children: React.ReactNode;
 }) {
+    const user = await getAuthUser();
+    if (user?.role === 'teacher') {
+        redirect('/teacher/dashboard');
+    }
+
     return (
         <div className="dashboard-root-layout">
             <Navbar variant="dashboard" />

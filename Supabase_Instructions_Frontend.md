@@ -10,15 +10,30 @@ CREATE TABLE IF NOT EXISTS users (
   name text NOT NULL,
   email text UNIQUE NOT NULL,
   password text NOT NULL,
-  role text NOT NULL DEFAULT 'teacher',
+  role text NOT NULL DEFAULT 'admin',
+  teacher_id text UNIQUE,
+  department text DEFAULT '',
   phone text DEFAULT '',
   institution text DEFAULT '',
+  bio text DEFAULT '',
+  profile_picture text,
+  is_active boolean NOT NULL DEFAULT true,
+  created_by uuid REFERENCES users(id) ON DELETE SET NULL,
   created_at timestamptz DEFAULT now()
 );
 
 ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS teacher_id text UNIQUE,
+  ADD COLUMN IF NOT EXISTS department text DEFAULT '',
   ADD COLUMN IF NOT EXISTS phone text DEFAULT '',
-  ADD COLUMN IF NOT EXISTS institution text DEFAULT '';
+  ADD COLUMN IF NOT EXISTS institution text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS bio text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS profile_picture text,
+  ADD COLUMN IF NOT EXISTS is_active boolean NOT NULL DEFAULT true,
+  ADD COLUMN IF NOT EXISTS created_by uuid REFERENCES users(id) ON DELETE SET NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_teacher_id ON users (teacher_id)
+WHERE teacher_id IS NOT NULL;
 ```
 
 ### 2. Dashboard Sessions Table
@@ -32,6 +47,12 @@ CREATE TABLE IF NOT EXISTS sessions_dashboard (
   target_division text DEFAULT '',
   target_department text DEFAULT '',
   target_course text DEFAULT '',
+  timetable_entry_id uuid,
+  timetable_override_id uuid,
+  lecture_date date,
+  start_time text DEFAULT '',
+  end_time text DEFAULT '',
+  room text DEFAULT '',
   creator_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
   status text NOT NULL DEFAULT 'active',
   expires_at timestamptz,
@@ -43,7 +64,15 @@ ALTER TABLE sessions_dashboard
   ADD COLUMN IF NOT EXISTS target_class text DEFAULT '',
   ADD COLUMN IF NOT EXISTS target_division text DEFAULT '',
   ADD COLUMN IF NOT EXISTS target_department text DEFAULT '',
-  ADD COLUMN IF NOT EXISTS target_course text DEFAULT '';
+  ADD COLUMN IF NOT EXISTS target_course text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS timetable_entry_id uuid,
+  ADD COLUMN IF NOT EXISTS timetable_override_id uuid,
+  ADD COLUMN IF NOT EXISTS lecture_date date,
+  ADD COLUMN IF NOT EXISTS start_time text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS end_time text DEFAULT '',
+  ADD COLUMN IF NOT EXISTS room text DEFAULT '';
+
+CREATE INDEX IF NOT EXISTS idx_sessions_creator_date ON sessions_dashboard (creator_id, lecture_date);
 ```
 
 ### 3. Central Pre-Registered Student Registry (Admin-managed)
@@ -109,7 +138,55 @@ WHERE device_hash IS NOT NULL;
 CREATE INDEX IF NOT EXISTS idx_attendees_student_id ON attendees (student_id);
 ```
 
-### 6. Fix Row Level Security (RLS) for Server-Side Access
+### 6. Teacher Timetables, Entries & Date-Wise Overrides
+```sql
+CREATE TABLE IF NOT EXISTS timetables (
+  id uuid PRIMARY KEY,
+  teacher_id uuid UNIQUE NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS timetable_entries (
+  id uuid PRIMARY KEY,
+  timetable_id uuid NOT NULL REFERENCES timetables(id) ON DELETE CASCADE,
+  teacher_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  day_of_week text NOT NULL,
+  subject text NOT NULL,
+  subject_code text DEFAULT '',
+  class_name text NOT NULL,
+  division text NOT NULL,
+  start_time text NOT NULL,
+  end_time text NOT NULL,
+  room text DEFAULT '',
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_timetable_entries_teacher_day ON timetable_entries (teacher_id, day_of_week);
+
+CREATE TABLE IF NOT EXISTS timetable_overrides (
+  id uuid PRIMARY KEY,
+  teacher_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  timetable_entry_id uuid REFERENCES timetable_entries(id) ON DELETE CASCADE,
+  override_date date NOT NULL,
+  action text NOT NULL CHECK (action IN ('extra', 'cancel', 'reschedule')),
+  subject text DEFAULT '',
+  subject_code text DEFAULT '',
+  class_name text DEFAULT '',
+  division text DEFAULT '',
+  start_time text DEFAULT '',
+  end_time text DEFAULT '',
+  room text DEFAULT '',
+  notes text DEFAULT '',
+  created_at timestamptz DEFAULT now(),
+  updated_at timestamptz DEFAULT now()
+);
+
+CREATE INDEX IF NOT EXISTS idx_timetable_overrides_teacher_date ON timetable_overrides (teacher_id, override_date);
+```
+
+### 7. Fix Row Level Security (RLS) for Server-Side Access
 Because the Next.js API routes and Express backend authenticate users with your app's own JWTs (not Supabase Auth), Supabase blocks requests using the `anon` key if RLS is turned on without policies.
 
 Run this in **Supabase SQL Editor** to disable RLS on these tables (or set `SUPABASE_SERVICE_ROLE_KEY` in your Vercel & Render server environment variables):
@@ -119,4 +196,7 @@ ALTER TABLE sessions_dashboard DISABLE ROW LEVEL SECURITY;
 ALTER TABLE students_registry DISABLE ROW LEVEL SECURITY;
 ALTER TABLE student_accounts DISABLE ROW LEVEL SECURITY;
 ALTER TABLE attendees DISABLE ROW LEVEL SECURITY;
+ALTER TABLE timetables DISABLE ROW LEVEL SECURITY;
+ALTER TABLE timetable_entries DISABLE ROW LEVEL SECURITY;
+ALTER TABLE timetable_overrides DISABLE ROW LEVEL SECURITY;
 ```

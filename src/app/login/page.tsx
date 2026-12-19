@@ -38,7 +38,11 @@ export default function LoginPage() {
                 return;
             }
 
-            router.push('/dashboard');
+            if (data.user?.role === 'teacher') {
+                router.push('/teacher/dashboard');
+            } else {
+                router.push('/dashboard');
+            }
         } catch {
             setError('Network error. Please try again.');
         } finally {
@@ -63,7 +67,11 @@ export default function LoginPage() {
                 return;
             }
 
-            router.push('/dashboard');
+            if (data.user?.role === 'teacher') {
+                router.push('/teacher/dashboard');
+            } else {
+                router.push('/dashboard');
+            }
         } catch {
             setError('Network error during Google login.');
         } finally {
@@ -201,7 +209,10 @@ export default function LoginPage() {
                     >
                         {isRegister ? 'Sign in' : 'Create account'}
                     </button>
-                    <div style={{ marginTop: 10 }}>
+                    <div style={{ marginTop: 10, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <Link href="/teacher/login" style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
+                            Teacher? Go to Teacher Portal
+                        </Link>
                         <Link href="/student/login" style={{ color: 'var(--text-muted)', fontSize: '0.8rem' }}>
                             Student? Go to Student Portal
                         </Link>

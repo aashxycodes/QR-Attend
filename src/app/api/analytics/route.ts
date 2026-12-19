@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { getAuthAdmin } from '@/lib/auth';
 import { getTotalSessions, getTotalAttendees, getSessionsWithCounts, getDailyAttendanceTrend } from '@/lib/db';
 
 export async function GET() {
-    const user = await getAuthUser();
+    const user = await getAuthAdmin();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
     const [totalSessions, totalAttendees, sessions, dailyTrend] = await Promise.all([

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { OAuth2Client } from 'google-auth-library';
 import { getUserByEmail, createUser } from '@/lib/db';
-import { createToken, hashPassword } from '@/lib/auth';
+import { createToken, hashPassword, resolveEffectiveRole } from '@/lib/auth';
 import { v4 as uuid } from 'uuid';
 import crypto from 'crypto';
 
@@ -32,20 +32,28 @@ export async function POST(request: NextRequest) {
         // Check if user exists
         let user = await getUserByEmail(email);
 
-        // If user doesn't exist, create a new one with a random secure password
+        // If user doesn't exist, create a new admin account with a random secure password
         if (!user) {
             const randomPassword = crypto.randomBytes(32).toString('hex');
             const hashedPassword = hashPassword(randomPassword);
             const userName = name || email.split('@')[0];
 
-            user = await createUser(uuid(), userName, email, hashedPassword);
+            user = await createUser(uuid(), userName, email, hashedPassword, 'admin');
+        }
+
+        const effectiveRole = resolveEffectiveRole(user.role, user.teacher_id);
+        if (effectiveRole === 'teacher' && user.is_active === false) {
+            return NextResponse.json(
+                { error: 'Teacher account is deactivated. Contact your administrator.' },
+                { status: 403 }
+            );
         }
 
         // Generate our standard app token
-        const token = await createToken(user.id, user.email, user.name);
+        const token = await createToken(user.id, user.email, user.name, effectiveRole, user.teacher_id);
 
         const response = NextResponse.json({
-            user: { id: user.id, name: user.name, email: user.email, role: user.role, picture },
+            user: { id: user.id, name: user.name, email: user.email, role: effectiveRole, teacherId: user.teacher_id || null, picture },
             message: 'Google Login successful'
         });
 

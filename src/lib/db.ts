@@ -28,15 +28,31 @@ export interface User {
     email: string;
     password: string;
     role: string;
+    teacher_id?: string | null;
+    department?: string;
     phone?: string;
     institution?: string;
+    bio?: string;
+    profile_picture?: string | null;
+    is_active?: boolean;
+    created_by?: string | null;
     created_at: string;
 }
 
-export async function createUser(id: string, name: string, email: string, hashedPassword: string): Promise<User> {
+export function normalizeTeacherId(teacherId: string): string {
+    return teacherId.trim().toUpperCase();
+}
+
+export async function createUser(
+    id: string,
+    name: string,
+    email: string,
+    hashedPassword: string,
+    role: 'admin' | 'teacher' = 'admin'
+): Promise<User> {
     const { data, error } = await supabase
         .from('users')
-        .insert([{ id, name, email, password: hashedPassword, role: 'teacher' }])
+        .insert([{ id, name, email: email.trim().toLowerCase(), password: hashedPassword, role }])
         .select()
         .single();
 
@@ -48,7 +64,7 @@ export async function getUserByEmail(email: string): Promise<User | undefined> {
     const { data, error } = await supabase
         .from('users')
         .select('*')
-        .eq('email', email)
+        .ilike('email', email.trim().toLowerCase())
         .maybeSingle();
 
     if (error) {
@@ -72,6 +88,174 @@ export async function getUserById(id: string): Promise<User | undefined> {
     return data || undefined;
 }
 
+export async function getTeacherByTeacherId(teacherId: string): Promise<User | undefined> {
+    const normalized = normalizeTeacherId(teacherId);
+    const { data, error } = await supabase
+        .from('users')
+        .select('*')
+        .ilike('teacher_id', normalized)
+        .maybeSingle();
+
+    if (error) {
+        console.error('Supabase getTeacherByTeacherId error:', error);
+        return undefined;
+    }
+    return (data as User) || undefined;
+}
+
+export async function listTeachers(): Promise<User[]> {
+    const { data, error } = await supabase
+        .from('users')
+        .select('*')
+        .not('teacher_id', 'is', null)
+        .order('created_at', { ascending: false });
+
+    if (error) {
+        console.error('Supabase listTeachers error:', error);
+        return [];
+    }
+    return (data as User[]) || [];
+}
+
+export async function createTeacherAccount(input: {
+    id: string;
+    teacherId: string;
+    fullName: string;
+    email: string;
+    passwordHash: string;
+    department?: string;
+    phone?: string;
+    institution?: string;
+    createdBy?: string | null;
+}): Promise<User> {
+    const baseRow = {
+        id: input.id,
+        name: input.fullName.trim(),
+        email: input.email.trim().toLowerCase(),
+        password: input.passwordHash,
+        role: 'teacher',
+        teacher_id: normalizeTeacherId(input.teacherId),
+        department: (input.department || '').trim(),
+        phone: (input.phone || '').trim(),
+        institution: (input.institution || '').trim(),
+        is_active: true,
+        created_by: input.createdBy || null,
+    };
+
+    let result = await supabase
+        .from('users')
+        .insert([baseRow])
+        .select()
+        .single();
+
+    if (result.error && result.error.code === '23503') {
+        result = await supabase
+            .from('users')
+            .insert([{ ...baseRow, created_by: null }])
+            .select()
+            .single();
+    }
+
+    if (result.error) throw result.error;
+    return result.data as User;
+}
+
+export async function updateTeacherByAdmin(
+    teacherId: string,
+    updates: Partial<{
+        fullName: string;
+        email: string;
+        department: string;
+        phone: string;
+        institution: string;
+        isActive: boolean;
+        passwordHash: string;
+    }>
+): Promise<User> {
+    const payload: Record<string, unknown> = {};
+    if (updates.fullName !== undefined) payload.name = updates.fullName.trim();
+    if (updates.email !== undefined) payload.email = updates.email.trim().toLowerCase();
+    if (updates.department !== undefined) payload.department = updates.department.trim();
+    if (updates.phone !== undefined) payload.phone = updates.phone.trim();
+    if (updates.institution !== undefined) payload.institution = updates.institution.trim();
+    if (updates.isActive !== undefined) payload.is_active = updates.isActive;
+    if (updates.passwordHash !== undefined) payload.password = updates.passwordHash;
+
+    const { data, error } = await supabase
+        .from('users')
+        .update(payload)
+        .eq('teacher_id', normalizeTeacherId(teacherId))
+        .select()
+        .single();
+
+    if (error) throw error;
+    return data as User;
+}
+
+export async function deleteTeacherByAdmin(teacherId: string): Promise<void> {
+    const { error } = await supabase
+        .from('users')
+        .delete()
+        .eq('teacher_id', normalizeTeacherId(teacherId));
+
+    if (error) throw error;
+}
+
+export async function updateUserProfileById(
+    userId: string,
+    updates: Partial<{
+        name: string;
+        email: string;
+        phone: string;
+        institution: string;
+        department: string;
+        bio: string;
+        profile_picture: string | null;
+    }>
+): Promise<User> {
+    const payload: Record<string, unknown> = {};
+    if (updates.name !== undefined) payload.name = updates.name.trim();
+    if (updates.email !== undefined) payload.email = updates.email.trim().toLowerCase();
+    if (updates.phone !== undefined) payload.phone = updates.phone.trim();
+    if (updates.institution !== undefined) payload.institution = updates.institution.trim();
+    if (updates.department !== undefined) payload.department = updates.department.trim();
+    if (updates.bio !== undefined) payload.bio = updates.bio.trim();
+    if (updates.profile_picture !== undefined) payload.profile_picture = updates.profile_picture;
+
+    let result = await supabase
+        .from('users')
+        .update(payload)
+        .eq('id', userId)
+        .select()
+        .single();
+
+    if (result.error && isMissingColumnError(result.error)) {
+        const safePayload: Record<string, unknown> = {};
+        if (updates.name !== undefined) safePayload.name = updates.name.trim();
+        if (updates.email !== undefined) safePayload.email = updates.email.trim().toLowerCase();
+        if (updates.phone !== undefined) safePayload.phone = updates.phone.trim();
+        if (updates.institution !== undefined) safePayload.institution = updates.institution.trim();
+        result = await supabase
+            .from('users')
+            .update(safePayload)
+            .eq('id', userId)
+            .select()
+            .single();
+    }
+
+    if (result.error) throw result.error;
+    return result.data as User;
+}
+
+export async function updateUserPasswordById(userId: string, passwordHash: string): Promise<void> {
+    const { error } = await supabase
+        .from('users')
+        .update({ password: passwordHash })
+        .eq('id', userId);
+
+    if (error) throw error;
+}
+
 // --- Session helpers ---
 export interface Session {
     id: string;
@@ -82,6 +266,12 @@ export interface Session {
     target_division?: string;
     target_department?: string;
     target_course?: string;
+    timetable_entry_id?: string | null;
+    timetable_override_id?: string | null;
+    lecture_date?: string | null;
+    start_time?: string;
+    end_time?: string;
+    room?: string;
     creator_id: string;
     status: string;
     expires_at: string | null;
@@ -100,6 +290,12 @@ export async function createSession(
         targetDivision?: string;
         targetDepartment?: string;
         targetCourse?: string;
+        timetableEntryId?: string | null;
+        timetableOverrideId?: string | null;
+        lectureDate?: string | null;
+        startTime?: string;
+        endTime?: string;
+        room?: string;
     }
 ): Promise<Session> {
     const normalizeTarget = (val?: string) => {
@@ -107,7 +303,7 @@ export async function createSession(
         return trimmed.toUpperCase() === 'ALL' ? '' : trimmed;
     };
 
-    const fullPayload = {
+    const extendedPayload = {
         id,
         title,
         subject: subject.trim(),
@@ -116,6 +312,12 @@ export async function createSession(
         target_division: normalizeTarget(targets?.targetDivision),
         target_department: normalizeTarget(targets?.targetDepartment),
         target_course: normalizeTarget(targets?.targetCourse),
+        timetable_entry_id: targets?.timetableEntryId || null,
+        timetable_override_id: targets?.timetableOverrideId || null,
+        lecture_date: targets?.lectureDate || null,
+        start_time: (targets?.startTime || '').trim(),
+        end_time: (targets?.endTime || '').trim(),
+        room: (targets?.room || '').trim(),
         creator_id: creatorId,
         expires_at: expiresAt,
         status: 'active',
@@ -123,22 +325,27 @@ export async function createSession(
 
     let result = await supabase
         .from('sessions_dashboard')
-        .insert([fullPayload])
+        .insert([extendedPayload])
         .select()
         .single();
 
     if (result.error && isMissingColumnError(result.error)) {
+        const coreTargetPayload = {
+            id,
+            title,
+            subject: subject.trim(),
+            description,
+            target_class: normalizeTarget(targets?.targetClass),
+            target_division: normalizeTarget(targets?.targetDivision),
+            target_department: normalizeTarget(targets?.targetDepartment),
+            target_course: normalizeTarget(targets?.targetCourse),
+            creator_id: creatorId,
+            expires_at: expiresAt,
+            status: 'active',
+        };
         result = await supabase
             .from('sessions_dashboard')
-            .insert([{
-                id,
-                title,
-                subject: subject.trim(),
-                description,
-                creator_id: creatorId,
-                expires_at: expiresAt,
-                status: 'active',
-            }])
+            .insert([coreTargetPayload])
             .select()
             .single();
 
@@ -148,6 +355,7 @@ export async function createSession(
                 .insert([{
                     id,
                     title,
+                    subject: subject.trim(),
                     description,
                     creator_id: creatorId,
                     expires_at: expiresAt,
@@ -160,6 +368,39 @@ export async function createSession(
 
     if (result.error) throw result.error;
     return result.data as Session;
+}
+
+export async function findLectureSessionForDate(params: {
+    creatorId: string;
+    lectureDate: string;
+    timetableEntryId?: string | null;
+    timetableOverrideId?: string | null;
+}): Promise<Session | undefined> {
+    if (params.timetableOverrideId) {
+        const { data } = await supabase
+            .from('sessions_dashboard')
+            .select('*')
+            .eq('creator_id', params.creatorId)
+            .eq('lecture_date', params.lectureDate)
+            .eq('timetable_override_id', params.timetableOverrideId)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+        if (data) return data as Session;
+    }
+    if (params.timetableEntryId) {
+        const { data } = await supabase
+            .from('sessions_dashboard')
+            .select('*')
+            .eq('creator_id', params.creatorId)
+            .eq('lecture_date', params.lectureDate)
+            .eq('timetable_entry_id', params.timetableEntryId)
+            .order('created_at', { ascending: false })
+            .limit(1)
+            .maybeSingle();
+        if (data) return data as Session;
+    }
+    return undefined;
 }
 
 export async function getSessionsByCreator(creatorId: string): Promise<Session[]> {
@@ -974,4 +1215,357 @@ export async function getStudentAttendanceOverview(studentId: string): Promise<S
     const allSessions = (sessionsRes.data || []) as Session[];
 
     return computeStudentAttendanceFromData(student, attendeeRows, allSessions);
+}
+
+// --- Teacher Timetable & Date-Wise Override helpers ---
+export interface TimetableRecord {
+    id: string;
+    teacher_id: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface TimetableEntryRecord {
+    id: string;
+    timetable_id: string;
+    teacher_id: string;
+    day_of_week: string;
+    subject: string;
+    subject_code?: string;
+    class_name: string;
+    division: string;
+    start_time: string;
+    end_time: string;
+    room?: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export interface TimetableOverrideRecord {
+    id: string;
+    teacher_id: string;
+    timetable_entry_id?: string | null;
+    override_date: string;
+    action: 'extra' | 'cancel' | 'reschedule';
+    subject?: string;
+    subject_code?: string;
+    class_name?: string;
+    division?: string;
+    start_time?: string;
+    end_time?: string;
+    room?: string;
+    notes?: string;
+    created_at: string;
+    updated_at: string;
+}
+
+export async function getValidClassDivisionSet(): Promise<Set<string>> {
+    const { data, error } = await supabase
+        .from('students_registry')
+        .select('class_name, division');
+
+    if (error || !data) return new Set();
+
+    const set = new Set<string>();
+    for (const row of data as Array<{ class_name: string; division: string }>) {
+        const cls = (row.class_name || '').trim().toLowerCase();
+        const div = (row.division || '').trim().toLowerCase();
+        if (cls && div) {
+            set.add(`${cls}::${div}`);
+        }
+    }
+    return set;
+}
+
+export async function getOrCreateTimetable(
+    teacherId: string,
+    generateId: () => string
+): Promise<TimetableRecord> {
+    const { data: existing } = await supabase
+        .from('timetables')
+        .select('*')
+        .eq('teacher_id', teacherId)
+        .maybeSingle();
+
+    if (existing) {
+        await supabase
+            .from('timetables')
+            .update({ updated_at: new Date().toISOString() })
+            .eq('id', existing.id);
+        return existing as TimetableRecord;
+    }
+
+    const { data, error } = await supabase
+        .from('timetables')
+        .insert([{ id: generateId(), teacher_id: teacherId }])
+        .select()
+        .single();
+
+    if (error) throw error;
+    return data as TimetableRecord;
+}
+
+export async function getTimetableByTeacher(teacherId: string): Promise<TimetableRecord | null> {
+    const { data, error } = await supabase
+        .from('timetables')
+        .select('*')
+        .eq('teacher_id', teacherId)
+        .maybeSingle();
+
+    if (error || !data) return null;
+    return data as TimetableRecord;
+}
+
+export async function listTimetableEntries(teacherId: string): Promise<TimetableEntryRecord[]> {
+    const { data, error } = await supabase
+        .from('timetable_entries')
+        .select('*')
+        .eq('teacher_id', teacherId)
+        .order('start_time', { ascending: true });
+
+    if (error) {
+        console.error('Supabase listTimetableEntries error:', error);
+        return [];
+    }
+    return (data as TimetableEntryRecord[]) || [];
+}
+
+export async function saveTimetableEntries(params: {
+    teacherId: string;
+    mode: 'replace' | 'append';
+    rows: Array<{
+        day_of_week: string;
+        subject: string;
+        subject_code: string;
+        class_name: string;
+        division: string;
+        start_time: string;
+        end_time: string;
+        room: string;
+    }>;
+    generateId: () => string;
+}): Promise<{ timetable: TimetableRecord; insertedCount: number }> {
+    const timetable = await getOrCreateTimetable(params.teacherId, params.generateId);
+
+    if (params.mode === 'replace') {
+        const { error: delError } = await supabase
+            .from('timetable_entries')
+            .delete()
+            .eq('teacher_id', params.teacherId);
+        if (delError) throw delError;
+    }
+
+    if (params.rows.length === 0) {
+        return { timetable, insertedCount: 0 };
+    }
+
+    const insertRows = params.rows.map((r) => ({
+        id: params.generateId(),
+        timetable_id: timetable.id,
+        teacher_id: params.teacherId,
+        day_of_week: r.day_of_week,
+        subject: r.subject,
+        subject_code: r.subject_code,
+        class_name: r.class_name,
+        division: r.division,
+        start_time: r.start_time,
+        end_time: r.end_time,
+        room: r.room,
+    }));
+
+    const { data, error } = await supabase
+        .from('timetable_entries')
+        .insert(insertRows)
+        .select();
+
+    if (error) throw error;
+    return { timetable, insertedCount: (data || []).length };
+}
+
+export async function listTimetableOverrides(
+    teacherId: string,
+    overrideDate?: string
+): Promise<TimetableOverrideRecord[]> {
+    let query = supabase
+        .from('timetable_overrides')
+        .select('*')
+        .eq('teacher_id', teacherId)
+        .order('override_date', { ascending: false });
+
+    if (overrideDate) {
+        query = query.eq('override_date', overrideDate);
+    }
+
+    const { data, error } = await query;
+    if (error) {
+        console.error('Supabase listTimetableOverrides error:', error);
+        return [];
+    }
+    return (data as TimetableOverrideRecord[]) || [];
+}
+
+export async function upsertTimetableOverride(input: {
+    id: string;
+    teacherId: string;
+    timetableEntryId?: string | null;
+    overrideDate: string;
+    action: 'extra' | 'cancel' | 'reschedule';
+    subject?: string;
+    subjectCode?: string;
+    className?: string;
+    division?: string;
+    startTime?: string;
+    endTime?: string;
+    room?: string;
+    notes?: string;
+}): Promise<TimetableOverrideRecord> {
+    if (input.action !== 'extra' && input.timetableEntryId) {
+        const { data: existing } = await supabase
+            .from('timetable_overrides')
+            .select('*')
+            .eq('teacher_id', input.teacherId)
+            .eq('timetable_entry_id', input.timetableEntryId)
+            .eq('override_date', input.overrideDate)
+            .maybeSingle();
+
+        if (existing) {
+            const { data, error } = await supabase
+                .from('timetable_overrides')
+                .update({
+                    action: input.action,
+                    subject: (input.subject || '').trim(),
+                    subject_code: (input.subjectCode || '').trim(),
+                    class_name: (input.className || '').trim(),
+                    division: (input.division || '').trim(),
+                    start_time: (input.startTime || '').trim(),
+                    end_time: (input.endTime || '').trim(),
+                    room: (input.room || '').trim(),
+                    notes: (input.notes || '').trim(),
+                    updated_at: new Date().toISOString(),
+                })
+                .eq('id', existing.id)
+                .select()
+                .single();
+            if (error) throw error;
+            return data as TimetableOverrideRecord;
+        }
+    }
+
+    const { data, error } = await supabase
+        .from('timetable_overrides')
+        .insert([{
+            id: input.id,
+            teacher_id: input.teacherId,
+            timetable_entry_id: input.timetableEntryId || null,
+            override_date: input.overrideDate,
+            action: input.action,
+            subject: (input.subject || '').trim(),
+            subject_code: (input.subjectCode || '').trim(),
+            class_name: (input.className || '').trim(),
+            division: (input.division || '').trim(),
+            start_time: (input.startTime || '').trim(),
+            end_time: (input.endTime || '').trim(),
+            room: (input.room || '').trim(),
+            notes: (input.notes || '').trim(),
+        }])
+        .select()
+        .single();
+
+    if (error) throw error;
+    return data as TimetableOverrideRecord;
+}
+
+export async function deleteTimetableOverride(id: string, teacherId: string): Promise<void> {
+    const { error } = await supabase
+        .from('timetable_overrides')
+        .delete()
+        .eq('id', id)
+        .eq('teacher_id', teacherId);
+
+    if (error) throw error;
+}
+
+export interface TeacherHistorySessionItem {
+    id: string;
+    title: string;
+    subject: string;
+    className: string;
+    division: string;
+    date: string;
+    startTime: string;
+    endTime: string;
+    room: string;
+    status: string;
+    createdAt: string;
+    presentCount: number;
+    absentCount: number;
+    totalRegistered: number;
+    attendancePercentage: number;
+    attendees: Attendee[];
+}
+
+export async function getTeacherHistorySessions(teacherId: string): Promise<TeacherHistorySessionItem[]> {
+    const sessions = await getSessionsByCreator(teacherId);
+    if (sessions.length === 0) return [];
+
+    const sessionIds = sessions.map((s) => s.id);
+    const [attendeesRes, studentsRes] = await Promise.all([
+        supabase
+            .from('attendees')
+            .select('*')
+            .in('session_id', sessionIds)
+            .order('marked_at', { ascending: false }),
+        supabase
+            .from('students_registry')
+            .select('*')
+            .order('student_id', { ascending: true }),
+    ]);
+
+    const allAttendees = (attendeesRes.data || []) as Attendee[];
+    const allStudents = (studentsRes.data || []) as RegisteredStudent[];
+
+    const attendeesBySession = new Map<string, Attendee[]>();
+    for (const a of allAttendees) {
+        const list = attendeesBySession.get(a.session_id) || [];
+        list.push(a);
+        attendeesBySession.set(a.session_id, list);
+    }
+
+    const now = new Date();
+    return sessions.map((s) => {
+        const sessionAttendees = attendeesBySession.get(s.id) || [];
+        const expected = hasSessionTargets(s)
+            ? allStudents.filter((stu) => doesStudentMatchSession(stu, s))
+            : [];
+
+        const presentCount = sessionAttendees.filter((a) => a.status !== 'absent').length;
+        const explicitAbsentCount = sessionAttendees.filter((a) => a.status === 'absent').length;
+        const totalRegistered = expected.length > 0 ? expected.length : presentCount + explicitAbsentCount;
+        const absentCount = expected.length > 0 && s.status !== 'active'
+            ? Math.max(explicitAbsentCount, expected.length - presentCount)
+            : explicitAbsentCount;
+
+        const isExpired = s.status === 'active' && s.expires_at ? now > new Date(s.expires_at) : false;
+        const effectiveStatus = isExpired ? 'expired' : s.status;
+        const pct = totalRegistered > 0 ? Math.round((presentCount / totalRegistered) * 1000) / 10 : 0;
+
+        return {
+            id: s.id,
+            title: s.title,
+            subject: (s.subject || s.title || '').trim(),
+            className: (s.target_class || '').trim(),
+            division: (s.target_division || '').trim(),
+            date: s.lecture_date || new Date(s.created_at).toISOString().split('T')[0],
+            startTime: s.start_time || '',
+            endTime: s.end_time || '',
+            room: s.room || '',
+            status: effectiveStatus,
+            createdAt: s.created_at,
+            presentCount,
+            absentCount,
+            totalRegistered,
+            attendancePercentage: pct,
+            attendees: sessionAttendees,
+        };
+    });
 }

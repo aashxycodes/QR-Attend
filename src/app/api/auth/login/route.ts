@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserByEmail } from '@/lib/db';
-import { verifyPassword, createToken } from '@/lib/auth';
+import { verifyPassword, createToken, resolveEffectiveRole } from '@/lib/auth';
 
 export async function POST(request: NextRequest) {
     try {
@@ -20,10 +20,24 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Invalid credentials' }, { status: 401 });
         }
 
-        const token = await createToken(user.id, user.email, user.name);
+        const effectiveRole = resolveEffectiveRole(user.role, user.teacher_id);
+        if (effectiveRole === 'teacher' && user.is_active === false) {
+            return NextResponse.json(
+                { error: 'Teacher account is deactivated. Contact your administrator.' },
+                { status: 403 }
+            );
+        }
+
+        const token = await createToken(user.id, user.email, user.name, effectiveRole, user.teacher_id);
 
         const response = NextResponse.json({
-            user: { id: user.id, name: user.name, email: user.email, role: user.role },
+            user: {
+                id: user.id,
+                name: user.name,
+                email: user.email,
+                role: effectiveRole,
+                teacherId: user.teacher_id || null,
+            },
             message: 'Login successful'
         });
 

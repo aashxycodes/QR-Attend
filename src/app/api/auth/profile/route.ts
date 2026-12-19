@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
-import { getUserById } from '@/lib/db';
+import { getAuthUser, resolveEffectiveRole } from '@/lib/auth';
+import { getUserById, updateUserProfileById } from '@/lib/db';
 
 // GET /api/auth/profile — get full profile info
 export async function GET() {
@@ -19,7 +19,13 @@ export async function GET() {
             id: user.id,
             name: user.name,
             email: user.email,
-            role: user.role,
+            role: resolveEffectiveRole(user.role, user.teacher_id),
+            teacherId: user.teacher_id || null,
+            department: user.department || '',
+            phone: user.phone || '',
+            institution: user.institution || '',
+            bio: user.bio || '',
+            profilePicture: user.profile_picture || null,
             created_at: user.created_at,
         },
     });
@@ -34,44 +40,40 @@ export async function PATCH(request: NextRequest) {
 
     try {
         const body = await request.json();
-        const { name, email, phone, institution } = body;
+        const { name, email, phone, institution, department, bio } = body;
 
-        // Import supabase client to perform the update
-        const { createClient } = await import('@supabase/supabase-js');
-        const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || '';
-        const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || '';
-        const supabase = createClient(supabaseUrl, supabaseKey);
-
-        const updateData: Record<string, string> = {};
-        if (name !== undefined) updateData.name = name;
-        if (email !== undefined) updateData.email = email;
-        if (phone !== undefined) updateData.phone = phone;
-        if (institution !== undefined) updateData.institution = institution;
-
-        if (Object.keys(updateData).length === 0) {
+        if (
+            name === undefined &&
+            email === undefined &&
+            phone === undefined &&
+            institution === undefined &&
+            department === undefined &&
+            bio === undefined
+        ) {
             return NextResponse.json({ error: 'No fields to update' }, { status: 400 });
         }
 
-        const { data, error } = await supabase
-            .from('users')
-            .update(updateData)
-            .eq('id', authUser.userId)
-            .select()
-            .single();
-
-        if (error) {
-            console.error('Profile update error:', error);
-            return NextResponse.json({ error: 'Failed to update profile' }, { status: 500 });
-        }
+        const data = await updateUserProfileById(authUser.userId, {
+            name,
+            email,
+            phone,
+            institution,
+            department,
+            bio,
+        });
 
         return NextResponse.json({
             user: {
                 id: data.id,
                 name: data.name,
                 email: data.email,
-                role: data.role,
+                role: resolveEffectiveRole(data.role, data.teacher_id),
+                teacherId: data.teacher_id || null,
+                department: data.department || '',
                 phone: data.phone || '',
                 institution: data.institution || '',
+                bio: data.bio || '',
+                profilePicture: data.profile_picture || null,
                 created_at: data.created_at,
             },
             message: 'Profile updated successfully',

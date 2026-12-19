@@ -1,6 +1,6 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
-import { getAuthUser } from '@/lib/auth';
+import { getAuthAdmin } from '@/lib/auth';
 import { getStudentAccountById, setStudentResetToken, normalizeStudentId } from '@/lib/db';
 import { hashResetToken } from '@/lib/studentAuth';
 
@@ -8,7 +8,7 @@ export async function POST(
     _request: NextRequest,
     { params }: { params: Promise<{ studentId: string }> }
 ) {
-    const user = await getAuthUser();
+    const user = await getAuthAdmin();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
