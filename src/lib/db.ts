@@ -954,6 +954,17 @@ export async function deleteRegisteredStudent(studentId: string): Promise<void> 
     if (error) throw error;
 }
 
+export async function deleteAllRegisteredStudents(): Promise<number> {
+    const { data, error } = await supabase
+        .from('students_registry')
+        .delete()
+        .not('id', 'is', null)
+        .select('id');
+
+    if (error) throw error;
+    return data?.length || 0;
+}
+
 // --- Student Account helpers ---
 export async function getStudentAccountById(studentId: string): Promise<StudentAccount | undefined> {
     const normalized = normalizeStudentId(studentId);

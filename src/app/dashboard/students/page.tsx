@@ -80,6 +80,8 @@ export default function AdminStudentsPage() {
     const [importing, setImporting] = useState(false);
 
     const [resetResult, setResetResult] = useState<{ studentId: string; resetCode: string } | null>(null);
+    const [showClearAllModal, setShowClearAllModal] = useState(false);
+    const [clearingAll, setClearingAll] = useState(false);
 
     const showToast = (type: 'success' | 'error', message: string) => {
         setToast({ type, message });
@@ -213,6 +215,26 @@ export default function AdminStudentsPage() {
         }
     };
 
+    const handleClearAllStudents = async () => {
+        setClearingAll(true);
+        try {
+            const res = await fetch('/api/admin/students', { method: 'DELETE' });
+            const data = await res.json();
+            if (!res.ok) {
+                showToast('error', data.error || 'Failed to clear student registry.');
+                return;
+            }
+            setShowClearAllModal(false);
+            setStudents([]);
+            showToast('success', data.message || 'All students cleared from registry.');
+            fetchStudents();
+        } catch {
+            showToast('error', 'Network error while clearing students.');
+        } finally {
+            setClearingAll(false);
+        }
+    };
+
     const handleGenerateResetCode = async (studentId: string) => {
         const res = await fetch(`/api/admin/students/${encodeURIComponent(studentId)}/reset-code`, {
             method: 'POST',
@@ -263,6 +285,16 @@ export default function AdminStudentsPage() {
                         </p>
                     </div>
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                        {students.length > 0 && (
+                            <button
+                                type="button"
+                                className="btn btn-danger"
+                                onClick={() => setShowClearAllModal(true)}
+                            >
+                                <Trash2 size={15} />
+                                Clear All
+                            </button>
+                        )}
                         <button type="button" className="btn btn-secondary" onClick={() => setShowBulkModal(true)}>
                             <Upload size={15} />
                             Import CSV
@@ -577,6 +609,41 @@ export default function AdminStudentsPage() {
                         <div className="modal-actions">
                             <button type="button" className="btn btn-primary" onClick={() => setResetResult(null)}>
                                 Done
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            )}
+
+            {showClearAllModal && (
+                <div
+                    className="modal-overlay"
+                    onClick={(e) => {
+                        if (e.target === e.currentTarget && !clearingAll) setShowClearAllModal(false);
+                    }}
+                >
+                    <div className="modal" style={{ maxWidth: 460 }}>
+                        <h2>Clear All Students?</h2>
+                        <p style={{ fontSize: '0.9rem', color: 'var(--text-secondary)', lineHeight: 1.6 }}>
+                            Are you sure you want to permanently remove all <strong>{students.length}</strong> student{students.length === 1 ? '' : 's'} from the Central Student Registry? Any activated student portal accounts linked to these records will also be deleted.
+                        </p>
+                        <div className="modal-actions">
+                            <button
+                                type="button"
+                                className="btn btn-secondary"
+                                onClick={() => setShowClearAllModal(false)}
+                                disabled={clearingAll}
+                            >
+                                Cancel
+                            </button>
+                            <button
+                                type="button"
+                                className="btn btn-danger"
+                                onClick={handleClearAllStudents}
+                                disabled={clearingAll}
+                            >
+                                <Trash2 size={14} />
+                                {clearingAll ? 'Clearing...' : 'Clear All Students'}
                             </button>
                         </div>
                     </div>

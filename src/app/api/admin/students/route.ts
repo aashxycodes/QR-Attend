@@ -5,6 +5,7 @@ import {
     createRegisteredStudent,
     bulkImportRegisteredStudents,
     getRegisteredStudentById,
+    deleteAllRegisteredStudents,
 } from '@/lib/db';
 
 export async function GET() {
@@ -81,6 +82,28 @@ export async function POST(request: NextRequest) {
         }
         return NextResponse.json(
             { error: errObj?.message || 'Failed to save student record.' },
+            { status: 500 }
+        );
+    }
+}
+
+export async function DELETE() {
+    const user = await getAuthAdmin();
+    if (!user) {
+        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    try {
+        const deletedCount = await deleteAllRegisteredStudents();
+        return NextResponse.json({
+            message: `Cleared ${deletedCount} student record(s) from the registry.`,
+            deletedCount,
+        });
+    } catch (error: unknown) {
+        console.error('Admin clear all students error:', error);
+        const errObj = error as { message?: string } | null;
+        return NextResponse.json(
+            { error: errObj?.message || 'Failed to clear student registry.' },
             { status: 500 }
         );
     }
