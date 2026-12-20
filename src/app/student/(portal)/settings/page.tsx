@@ -1,15 +1,19 @@
 'use client';
 
 import { useState } from 'react';
-import { Sun, Moon, Key, CircleCheck, AlertTriangle } from '@/app/components/Icons';
+import { Sun, Moon, Key, CircleCheck, AlertTriangle, Fingerprint } from '@/app/components/Icons';
 import { useTheme } from '@/app/providers';
+import { useStudentPortal } from '../layout';
+import { registerDevicePasskey } from '@/lib/webauthnClient';
 
 export default function StudentSettingsPage() {
     const { theme, setTheme } = useTheme();
+    const { student, refreshStudent } = useStudentPortal();
     const [currentPassword, setCurrentPassword] = useState('');
     const [newPassword, setNewPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [saving, setSaving] = useState(false);
+    const [bindingPasskey, setBindingPasskey] = useState(false);
     const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
     const showToast = (type: 'success' | 'error', message: string) => {
@@ -46,6 +50,19 @@ export default function StudentSettingsPage() {
         }
     };
 
+    const handleBindPasskey = async () => {
+        setBindingPasskey(true);
+        try {
+            const res = await registerDevicePasskey();
+            await refreshStudent();
+            showToast('success', res.message);
+        } catch (err) {
+            showToast('error', err instanceof Error ? err.message : 'Failed to register passkey.');
+        } finally {
+            setBindingPasskey(false);
+        }
+    };
+
     return (
         <div style={{ maxWidth: 720, margin: '0 auto' }}>
             <div className="dashboard-header">
@@ -53,6 +70,37 @@ export default function StudentSettingsPage() {
             </div>
 
             <div className="profile-page">
+                <div className="profile-section">
+                    <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                        <Fingerprint size={16} color="var(--accent-primary)" /> Biometric Passkey (Anti-Proxy)
+                    </h2>
+                    <div className="account-row">
+                        <div>
+                            <p style={{ fontWeight: 500 }}>
+                                {student?.hasPasskey ? 'Bound to your registered device' : 'Not registered yet'}
+                            </p>
+                            <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 2 }}>
+                                {student?.hasPasskey
+                                    ? 'Fingerprint / Face ID verification is active for QR attendance. Contact your administrator to reset if you change phones.'
+                                    : 'Bind your device fingerprint or Face ID once so only you can mark attendance with your account.'}
+                            </p>
+                        </div>
+                        {student?.hasPasskey ? (
+                            <span className="status-badge present">Active</span>
+                        ) : (
+                            <button
+                                type="button"
+                                className="btn btn-primary btn-sm"
+                                onClick={handleBindPasskey}
+                                disabled={bindingPasskey}
+                            >
+                                <Fingerprint size={14} />
+                                {bindingPasskey ? 'Registering...' : 'Register Passkey'}
+                            </button>
+                        )}
+                    </div>
+                </div>
+
                 <div className="profile-section">
                     <h2>Appearance</h2>
                     <div className="account-row">

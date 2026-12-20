@@ -156,6 +156,32 @@ function verifyProjectorPin(sessionId, providedPin) {
     );
 }
 
+function verifyBiometricProofToken(token, expectedStudentId, expectedSessionId) {
+    const payload = verifySignedToken(token);
+    if (!payload || payload.typ !== 'biometric_proof') {
+        return { valid: false, reason: 'Invalid biometric verification proof.' };
+    }
+    if (String(payload.studentId || '').trim().toUpperCase() !== String(expectedStudentId).trim().toUpperCase()) {
+        return { valid: false, reason: 'Biometric proof belongs to a different student.' };
+    }
+    if (String(payload.sessionId || '').trim() !== String(expectedSessionId).trim()) {
+        return { valid: false, reason: 'Biometric proof does not match this attendance session.' };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp !== 'number' || now > payload.exp) {
+        return { valid: false, reason: 'Biometric verification expired. Please verify again.' };
+    }
+    if (!payload.credentialId || !payload.jti) {
+        return { valid: false, reason: 'Malformed biometric proof.' };
+    }
+    return {
+        valid: true,
+        credentialId: String(payload.credentialId),
+        jti: String(payload.jti),
+        exp: payload.exp,
+    };
+}
+
 function hashDeviceId(deviceId) {
     return crypto.createHash('sha256').update(String(deviceId)).digest('hex');
 }
@@ -169,5 +195,6 @@ module.exports = {
     createChallengeToken,
     verifyChallengeToken,
     verifyProjectorPin,
+    verifyBiometricProofToken,
     hashDeviceId,
 };

@@ -12,8 +12,10 @@ import {
     CircleCheck,
     AlertTriangle,
     ArrowRight,
+    Fingerprint,
 } from '@/app/components/Icons';
 import { useStudentPortal } from '../layout';
+import { registerDevicePasskey, verifyDevicePasskeyForSession } from '@/lib/webauthnClient';
 
 interface CameraDevice {
     id: string;
@@ -87,6 +89,7 @@ export default function StudentScanPage() {
 
     const [manualInput, setManualInput] = useState('');
     const [submitting, setSubmitting] = useState(false);
+    const [registeringPasskey, setRegisteringPasskey] = useState(false);
     const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const [markedResult, setMarkedResult] = useState<{
         sessionTitle: string;
@@ -141,6 +144,21 @@ export default function StudentScanPage() {
                 return;
             }
 
+            if (!authJson.student?.hasPasskey) {
+                showToast('error', 'Please bind your device biometric passkey first before scanning.');
+                return;
+            }
+
+            // Require live Fingerprint / Face ID verification bound to this student & session
+            let biometricProofToken = '';
+            try {
+                const bio = await verifyDevicePasskeyForSession(parsed.sessionId);
+                biometricProofToken = bio.biometricProofToken;
+            } catch (bioErr) {
+                showToast('error', bioErr instanceof Error ? bioErr.message : 'Biometric verification failed.');
+                return;
+            }
+
             const res = await fetch(`${API_URL}/api/v1/attendance/mark`, {
                 method: 'POST',
                 headers: {
@@ -151,6 +169,7 @@ export default function StudentScanPage() {
                     sessionId: parsed.sessionId,
                     qrToken: parsed.qrToken,
                     deviceId,
+                    biometricProofToken,
                 }),
             });
 
@@ -265,6 +284,19 @@ export default function StudentScanPage() {
         await submitQrScan(manualInput);
     };
 
+    const handleRegisterPasskey = async () => {
+        setRegisteringPasskey(true);
+        try {
+            const res = await registerDevicePasskey();
+            await refreshStudent();
+            showToast('success', res.message);
+        } catch (err) {
+            showToast('error', err instanceof Error ? err.message : 'Could not register passkey.');
+        } finally {
+            setRegisteringPasskey(false);
+        }
+    };
+
     return (
         <div style={{ maxWidth: 760, margin: '0 auto' }}>
             <div className="dashboard-header">
@@ -278,6 +310,31 @@ export default function StudentScanPage() {
                     Back to Dashboard
                 </Link>
             </div>
+
+            {student && !student.hasPasskey && (
+                <div className="glass-card mb-32" style={{ borderColor: 'var(--border-accent)' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flex: 1, minWidth: 220 }}>
+                            <span style={{ color: 'var(--accent-primary)', marginTop: 2 }}><Fingerprint size={24} /></span>
+                            <div>
+                                <h2 style={{ fontSize: '1rem', fontWeight: 700 }}>Bind Device Biometric Passkey</h2>
+                                <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: 4 }}>
+                                    To prevent proxy check-ins, attendance requires Fingerprint / Face ID verification bound to your personal device (one-time setup; only an admin can reset it).
+                                </p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={handleRegisterPasskey}
+                            disabled={registeringPasskey}
+                        >
+                            <Fingerprint size={16} />
+                            {registeringPasskey ? 'Registering...' : 'Register Passkey'}
+                        </button>
+                    </div>
+                </div>
+            )}
 
             {markedResult ? (
                 <div className="glass-card text-center" style={{ padding: '40px 24px' }}>

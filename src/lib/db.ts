@@ -658,6 +658,11 @@ export interface StudentAccount {
     bio?: string;
     reset_token_hash?: string | null;
     reset_token_expires_at?: string | null;
+    passkey_credential_id?: string | null;
+    passkey_public_key?: string | null;
+    passkey_algorithm?: number | null;
+    passkey_counter?: number | null;
+    passkey_registered_at?: string | null;
     created_at: string;
 }
 
@@ -682,6 +687,7 @@ export async function getRegisteredStudentById(studentId: string): Promise<Regis
 
 export interface RegistryStudentWithStats extends RegisteredStudent {
     has_account: boolean;
+    has_passkey: boolean;
     total_classes: number;
     total_present: number;
     total_absent: number;
@@ -781,14 +787,14 @@ export async function markRemainingClassStudentsAbsent(
 }
 
 export async function listRegisteredStudents(): Promise<RegistryStudentWithStats[]> {
-    const [studentsRes, accountsRes, sessionsRes, attendeesRes] = await Promise.all([
+    const [studentsRes, accountsResInitial, sessionsRes, attendeesRes] = await Promise.all([
         supabase
             .from('students_registry')
             .select('*')
             .order('created_at', { ascending: false }),
         supabase
             .from('student_accounts')
-            .select('student_id'),
+            .select('student_id, passkey_credential_id'),
         supabase
             .from('sessions_dashboard')
             .select('*')
@@ -798,13 +804,26 @@ export async function listRegisteredStudents(): Promise<RegistryStudentWithStats
             .select('*'),
     ]);
 
+    let accountRows: Array<{ student_id: string; passkey_credential_id?: string | null }> =
+        (accountsResInitial.data as Array<{ student_id: string; passkey_credential_id?: string | null }>) || [];
+
+    if (accountsResInitial.error && isMissingColumnError(accountsResInitial.error)) {
+        const fallbackRes = await supabase.from('student_accounts').select('student_id');
+        accountRows = (fallbackRes.data as Array<{ student_id: string }>) || [];
+    }
+
     if (studentsRes.error || !studentsRes.data) {
         console.error('Supabase listRegisteredStudents error:', studentsRes.error);
         return [];
     }
 
     const students = studentsRes.data as RegisteredStudent[];
-    const accountSet = new Set((accountsRes.data || []).map((a: { student_id: string }) => normalizeStudentId(a.student_id)));
+    const accountSet = new Set(accountRows.map((a) => normalizeStudentId(a.student_id)));
+    const passkeySet = new Set(
+        accountRows
+            .filter((a) => Boolean(a.passkey_credential_id))
+            .map((a) => normalizeStudentId(a.student_id))
+    );
     const allSessions = (sessionsRes.data || []) as Session[];
     const allAttendees = (attendeesRes.data || []) as Attendee[];
 
@@ -819,9 +838,11 @@ export async function listRegisteredStudents(): Promise<RegistryStudentWithStats
     return students.map((s) => {
         const studentAttendees = attendeesByStudent.get(normalizeStudentId(s.student_id)) || [];
         const stats = computeStudentAttendanceFromData(s, studentAttendees, allSessions);
+        const normSid = normalizeStudentId(s.student_id);
         return {
             ...s,
-            has_account: accountSet.has(normalizeStudentId(s.student_id)),
+            has_account: accountSet.has(normSid),
+            has_passkey: passkeySet.has(normSid),
             total_classes: stats.totalClasses,
             total_present: stats.totalPresent,
             total_absent: stats.totalAbsent,
@@ -1050,6 +1071,54 @@ export async function setStudentResetToken(
         .update({
             reset_token_hash: resetTokenHash,
             reset_token_expires_at: expiresAtIso,
+        })
+        .eq('student_id', normalizeStudentId(studentId));
+
+    if (error) throw error;
+}
+
+export async function saveStudentPasskey(params: {
+    studentId: string;
+    credentialId: string;
+    publicKeyPem: string;
+    algorithm: number;
+    counter: number;
+}): Promise<StudentAccount> {
+    const { data, error } = await supabase
+        .from('student_accounts')
+        .update({
+            passkey_credential_id: params.credentialId,
+            passkey_public_key: params.publicKeyPem,
+            passkey_algorithm: params.algorithm,
+            passkey_counter: params.counter,
+            passkey_registered_at: new Date().toISOString(),
+        })
+        .eq('student_id', normalizeStudentId(params.studentId))
+        .select()
+        .single();
+
+    if (error) throw error;
+    return data as StudentAccount;
+}
+
+export async function updateStudentPasskeyCounter(studentId: string, counter: number): Promise<void> {
+    const { error } = await supabase
+        .from('student_accounts')
+        .update({ passkey_counter: counter })
+        .eq('student_id', normalizeStudentId(studentId));
+
+    if (error) throw error;
+}
+
+export async function clearStudentPasskey(studentId: string): Promise<void> {
+    const { error } = await supabase
+        .from('student_accounts')
+        .update({
+            passkey_credential_id: null,
+            passkey_public_key: null,
+            passkey_algorithm: -7,
+            passkey_counter: 0,
+            passkey_registered_at: null,
         })
         .eq('student_id', normalizeStudentId(studentId));
 

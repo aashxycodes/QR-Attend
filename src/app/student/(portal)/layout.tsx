@@ -31,6 +31,8 @@ export interface StudentSessionProfile {
     phone: string;
     bio: string;
     profilePicture: string | null;
+    hasPasskey?: boolean;
+    passkeyRegisteredAt?: string | null;
     createdAt: string;
 }
 

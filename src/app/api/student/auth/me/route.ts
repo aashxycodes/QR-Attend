@@ -35,6 +35,8 @@ export async function GET() {
             phone: account.phone || '',
             bio: account.bio || '',
             profilePicture: account.profile_picture || null,
+            hasPasskey: Boolean(account.passkey_credential_id),
+            passkeyRegisteredAt: account.passkey_registered_at || null,
             createdAt: account.created_at,
         },
         backendAuthToken,

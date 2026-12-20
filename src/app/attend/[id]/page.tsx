@@ -1,9 +1,18 @@
 'use client';
 
-import { Suspense, useState, useEffect } from 'react';
+import { Suspense, useState, useEffect, useCallback } from 'react';
 import { useParams, useSearchParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { ClipboardCheck, CircleCheck, XCircle, AlertTriangle, Home, ArrowRight } from '../../components/Icons';
+import {
+    ClipboardCheck,
+    CircleCheck,
+    XCircle,
+    AlertTriangle,
+    Home,
+    ArrowRight,
+    Fingerprint,
+} from '../../components/Icons';
+import { registerDevicePasskey, verifyDevicePasskeyForSession } from '@/lib/webauthnClient';
 
 interface SessionInfo {
     id: string;
@@ -38,93 +47,112 @@ function AttendContent() {
     const qrToken = searchParams.get('t') || '';
 
     const [session, setSession] = useState<SessionInfo | null>(null);
-    const [studentInfo, setStudentInfo] = useState<{ studentId: string; fullName: string } | null>(null);
+    const [studentInfo, setStudentInfo] = useState<{
+        studentId: string;
+        fullName: string;
+        hasPasskey?: boolean;
+    } | null>(null);
+    const [backendAuthToken, setBackendAuthToken] = useState('');
     const [loading, setLoading] = useState(true);
+    const [submitting, setSubmitting] = useState(false);
+    const [registering, setRegistering] = useState(false);
     const [success, setSuccess] = useState(false);
     const [error, setError] = useState('');
     const [requiresLogin, setRequiresLogin] = useState(false);
 
-    useEffect(() => {
-        let cancelled = false;
+    const loadState = useCallback(async () => {
+        try {
+            const [sessionRes, authRes] = await Promise.all([
+                fetch(`/api/sessions/${sessionId}`),
+                fetch('/api/student/auth/me', { cache: 'no-store' }),
+            ]);
 
-        (async () => {
-            try {
-                const [sessionRes, authRes] = await Promise.all([
-                    fetch(`/api/sessions/${sessionId}`),
-                    fetch('/api/student/auth/me', { cache: 'no-store' }),
-                ]);
-
-                if (sessionRes.ok && !cancelled) {
-                    const sData = await sessionRes.json();
-                    setSession(sData.session);
-                }
-
-                if (!authRes.ok) {
-                    if (!cancelled) {
-                        setRequiresLogin(true);
-                        setLoading(false);
-                    }
-                    return;
-                }
-
-                const authJson = await authRes.json();
-                if (!authJson.student || !authJson.backendAuthToken) {
-                    if (!cancelled) {
-                        setRequiresLogin(true);
-                        setLoading(false);
-                    }
-                    return;
-                }
-
-                if (!cancelled) setStudentInfo(authJson.student);
-
-                if (!qrToken) {
-                    if (!cancelled) {
-                        setError('A live QR scan is required. Open Scan QR Attendance in your student portal.');
-                        setLoading(false);
-                    }
-                    return;
-                }
-
-                const API_URL = process.env.NEXT_PUBLIC_SECURE_API_URL || 'http://localhost:5000';
-                const markRes = await fetch(`${API_URL}/api/v1/attendance/mark`, {
-                    method: 'POST',
-                    headers: {
-                        'Content-Type': 'application/json',
-                        Authorization: `Bearer ${authJson.backendAuthToken}`,
-                    },
-                    body: JSON.stringify({
-                        sessionId,
-                        qrToken,
-                        deviceId: getOrCreateDeviceId(),
-                    }),
-                });
-
-                const markData = await markRes.json().catch(() => ({}));
-                if (!cancelled) {
-                    if (!markRes.ok) {
-                        setError(markData.message || markData.error || 'Could not verify attendance.');
-                    } else {
-                        setSuccess(true);
-                    }
-                }
-            } catch {
-                if (!cancelled) {
-                    setError('Network error while verifying QR code.');
-                }
-            } finally {
-                if (!cancelled) setLoading(false);
+            if (sessionRes.ok) {
+                const sData = await sessionRes.json();
+                setSession(sData.session);
             }
-        })();
 
-        return () => { cancelled = true; };
+            if (!authRes.ok) {
+                setRequiresLogin(true);
+                return;
+            }
+
+            const authJson = await authRes.json();
+            if (!authJson.student || !authJson.backendAuthToken) {
+                setRequiresLogin(true);
+                return;
+            }
+
+            setStudentInfo(authJson.student);
+            setBackendAuthToken(authJson.backendAuthToken);
+
+            if (!qrToken) {
+                setError('A live QR scan is required. Open Scan QR Attendance in your student portal.');
+            }
+        } catch {
+            setError('Network error while loading attendance session.');
+        } finally {
+            setLoading(false);
+        }
     }, [sessionId, qrToken]);
+
+    useEffect(() => {
+        loadState();
+    }, [loadState]);
+
+    const handleRegisterPasskey = async () => {
+        setError('');
+        setRegistering(true);
+        try {
+            await registerDevicePasskey();
+            await loadState();
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Could not register biometric passkey.');
+        } finally {
+            setRegistering(false);
+        }
+    };
+
+    const handleVerifyAndMark = async () => {
+        if (!qrToken || !backendAuthToken) return;
+        setError('');
+        setSubmitting(true);
+        try {
+            const { biometricProofToken } = await verifyDevicePasskeyForSession(sessionId);
+
+            const API_URL = process.env.NEXT_PUBLIC_SECURE_API_URL || 'http://localhost:5000';
+            const markRes = await fetch(`${API_URL}/api/v1/attendance/mark`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    Authorization: `Bearer ${backendAuthToken}`,
+                },
+                body: JSON.stringify({
+                    sessionId,
+                    qrToken,
+                    deviceId: getOrCreateDeviceId(),
+                    biometricProofToken,
+                }),
+            });
+
+            const markData = await markRes.json().catch(() => ({}));
+            if (!markRes.ok) {
+                setError(markData.message || markData.error || 'Could not verify attendance.');
+                return;
+            }
+            setSuccess(true);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : 'Biometric verification failed.');
+        } finally {
+            setSubmitting(false);
+        }
+    };
 
     if (loading) {
         return (
             <div className="loading-container">
                 <div className="spinner"></div>
-                <p>Verifying student session and QR code...</p>
+                <p>Loading student session...</p>
             </div>
         );
     }
@@ -207,17 +235,51 @@ function AttendContent() {
                     <span className="brand-icon"><ClipboardCheck size={15} color="#fff" /></span>
                     <span className="brand-name">Attend<span className="brand-accent">X</span></span>
                 </Link>
-                <h1>Check-in Status</h1>
+                <h1>Biometric Check-in</h1>
                 <p className="session-title">{session.title}</p>
+                {studentInfo && (
+                    <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', fontFamily: 'var(--font-mono)', marginTop: 6 }}>
+                        {studentInfo.fullName} ({studentInfo.studentId})
+                    </p>
+                )}
+
                 {error && (
                     <div className="alert alert-error mt-16">
                         <span className="alert-icon"><AlertTriangle size={16} /></span>
                         {error}
                     </div>
                 )}
-                <Link href="/student/scan" className="btn btn-primary w-full mt-16">
-                    Open QR Scanner
-                </Link>
+
+                {studentInfo && !studentInfo.hasPasskey ? (
+                    <div style={{ marginTop: 18 }}>
+                        <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginBottom: 14 }}>
+                            Bind your device Fingerprint / Face ID passkey once before marking attendance.
+                        </p>
+                        <button
+                            type="button"
+                            className="btn btn-primary w-full"
+                            onClick={handleRegisterPasskey}
+                            disabled={registering}
+                        >
+                            <Fingerprint size={16} />
+                            {registering ? 'Registering...' : 'Register Device Biometric Passkey'}
+                        </button>
+                    </div>
+                ) : qrToken ? (
+                    <button
+                        type="button"
+                        className="btn btn-primary w-full mt-24"
+                        onClick={handleVerifyAndMark}
+                        disabled={submitting}
+                    >
+                        <Fingerprint size={16} />
+                        {submitting ? 'Verifying Biometric...' : 'Verify Fingerprint / Face ID & Mark Present'}
+                    </button>
+                ) : (
+                    <Link href="/student/scan" className="btn btn-primary w-full mt-16">
+                        Open QR Scanner
+                    </Link>
+                )}
             </div>
         </div>
     );

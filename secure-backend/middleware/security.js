@@ -69,6 +69,7 @@ const validateAttendanceData = [
     body('sessionId').optional().isString().trim(),
     body('qrToken').optional().isString().trim(),
     body('challengeToken').optional().isString().trim(),
+    body('biometricProofToken').optional().isString().trim(),
     body('pin').optional().isString().trim(),
     body('deviceId').isString().trim().isLength({ min: 8, max: 128 }).withMessage('Valid Device ID is required'),
 

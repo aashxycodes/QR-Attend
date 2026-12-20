@@ -5,6 +5,7 @@ const {
     createChallengeToken,
     verifyChallengeToken,
     verifyProjectorPin,
+    verifyBiometricProofToken,
     hashDeviceId,
 } = require('../utils/qrSecurity');
 
@@ -130,7 +131,7 @@ exports.markAttendance = async (req, res) => {
         const studentId = req.authStudent.studentId;
         const studentName = req.authStudent.fullName;
 
-        const { qrToken, challengeToken, pin, deviceId } = req.body;
+        const { qrToken, challengeToken, biometricProofToken, pin, deviceId } = req.body;
         let resolvedSessionId = req.body.sessionId ? String(req.body.sessionId).trim() : '';
         const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection?.remoteAddress || 'unknown';
         const deviceHash = hashDeviceId(deviceId);
@@ -213,6 +214,62 @@ exports.markAttendance = async (req, res) => {
             });
         }
         const activeSession = sessionResult.session;
+
+        // Enforce WebAuthn biometric passkey proof bound to student_accounts
+        const { data: studentAccount, error: acctError } = await supabase
+            .from('student_accounts')
+            .select('passkey_credential_id')
+            .ilike('student_id', studentId)
+            .maybeSingle();
+
+        if (acctError && isMissingColumnError(acctError)) {
+            if (process.env.REQUIRE_BIOMETRIC_PASSKEY !== 'false') {
+                return res.status(500).json({
+                    status: 'error',
+                    message: 'Passkey columns are missing in student_accounts. Run the SQL migration in Supabase_Instructions_Frontend.md.',
+                });
+            }
+        } else {
+            const registeredCredentialId = studentAccount?.passkey_credential_id || null;
+            const requireBiometric =
+                process.env.REQUIRE_BIOMETRIC_PASSKEY !== 'false' || Boolean(registeredCredentialId);
+
+            if (requireBiometric) {
+                if (!registeredCredentialId) {
+                    return res.status(403).json({
+                        status: 'error',
+                        message: 'Biometric passkey not registered. Register your device passkey in the Student Portal first.',
+                    });
+                }
+                if (!biometricProofToken) {
+                    return res.status(403).json({
+                        status: 'error',
+                        message: 'Biometric fingerprint / Face ID verification is required to mark attendance.',
+                    });
+                }
+                const bioCheck = verifyBiometricProofToken(biometricProofToken, studentId, resolvedSessionId);
+                if (!bioCheck.valid) {
+                    return res.status(403).json({
+                        status: 'error',
+                        message: bioCheck.reason,
+                    });
+                }
+                if (bioCheck.credentialId !== registeredCredentialId) {
+                    return res.status(403).json({
+                        status: 'error',
+                        message: 'Biometric proof does not match your registered device passkey.',
+                    });
+                }
+                if (usedTokens.has(`bio:${bioCheck.jti}`)) {
+                    return res.status(409).json({
+                        status: 'error',
+                        message: 'This biometric verification has already been used. Please scan again.',
+                    });
+                }
+                req._consumedBioJti = `bio:${bioCheck.jti}`;
+                req._consumedBioExp = bioCheck.exp;
+            }
+        }
 
         // Enforce target Class / Division / Department / Course if specified on the session
         if (registeredStudent) {
@@ -317,6 +374,9 @@ exports.markAttendance = async (req, res) => {
 
         if (consumedJti && consumedExp && consumedJti.startsWith('ch:')) {
             usedTokens.set(consumedJti, consumedExp);
+        }
+        if (req._consumedBioJti && req._consumedBioExp) {
+            usedTokens.set(req._consumedBioJti, req._consumedBioExp);
         }
         getSessionDeviceSet(resolvedSessionId).add(deviceHash);
 

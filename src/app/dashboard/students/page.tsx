@@ -12,6 +12,7 @@ import {
     CircleCheck,
     AlertTriangle,
     Users,
+    Fingerprint,
 } from '@/app/components/Icons';
 
 interface StudentRow {
@@ -24,6 +25,7 @@ interface StudentRow {
     course: string;
     email?: string;
     has_account: boolean;
+    has_passkey?: boolean;
     total_classes: number;
     total_present: number;
     total_absent: number;
@@ -247,6 +249,20 @@ export default function AdminStudentsPage() {
         setResetResult({ studentId: data.studentId, resetCode: data.resetCode });
     };
 
+    const handleResetPasskey = async (studentId: string) => {
+        if (!confirm(`Reset biometric passkey for ${studentId}? They will be able to bind a new device.`)) return;
+        const res = await fetch(`/api/admin/students/${encodeURIComponent(studentId)}/reset-passkey`, {
+            method: 'POST',
+        });
+        const data = await res.json();
+        if (!res.ok) {
+            showToast('error', data.error || 'Could not reset passkey.');
+            return;
+        }
+        showToast('success', data.message || `Passkey reset for ${studentId}.`);
+        fetchStudents();
+    };
+
     const lowAttendanceCount = students.filter((s) => s.total_classes > 0 && s.attendance_percentage < 75).length;
 
     const filtered = students.filter((s) => {
@@ -403,12 +419,29 @@ export default function AdminStudentsPage() {
                                                 </div>
                                             </td>
                                             <td>
-                                                <span className={`status-badge ${s.has_account ? 'present' : 'expired'}`}>
-                                                    {s.has_account ? 'Activated' : 'Pending'}
-                                                </span>
+                                                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                                                    <span className={`status-badge ${s.has_account ? 'present' : 'expired'}`}>
+                                                        {s.has_account ? 'Activated' : 'Pending'}
+                                                    </span>
+                                                    {s.has_passkey && (
+                                                        <span className="status-badge active" title="Biometric Passkey Bound">
+                                                            Passkey
+                                                        </span>
+                                                    )}
+                                                </div>
                                             </td>
                                             <td style={{ textAlign: 'right' }}>
                                                 <div style={{ display: 'inline-flex', gap: 6 }}>
+                                                    {s.has_passkey && (
+                                                        <button
+                                                            type="button"
+                                                            className="btn btn-secondary btn-sm"
+                                                            title="Reset biometric passkey (allow binding a new device)"
+                                                            onClick={() => handleResetPasskey(s.student_id)}
+                                                        >
+                                                            <Fingerprint size={13} />
+                                                        </button>
+                                                    )}
                                                     {s.has_account && (
                                                         <button
                                                             type="button"

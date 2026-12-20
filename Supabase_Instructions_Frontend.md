@@ -105,10 +105,24 @@ CREATE TABLE IF NOT EXISTS student_accounts (
   bio text DEFAULT '',
   reset_token_hash text,
   reset_token_expires_at timestamptz,
+  passkey_credential_id text,
+  passkey_public_key text,
+  passkey_algorithm integer DEFAULT -7,
+  passkey_counter bigint DEFAULT 0,
+  passkey_registered_at timestamptz,
   created_at timestamptz DEFAULT now()
 );
 
+ALTER TABLE student_accounts
+  ADD COLUMN IF NOT EXISTS passkey_credential_id text,
+  ADD COLUMN IF NOT EXISTS passkey_public_key text,
+  ADD COLUMN IF NOT EXISTS passkey_algorithm integer DEFAULT -7,
+  ADD COLUMN IF NOT EXISTS passkey_counter bigint DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS passkey_registered_at timestamptz;
+
 CREATE UNIQUE INDEX IF NOT EXISTS idx_student_accounts_student_id ON student_accounts (student_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_student_accounts_passkey_cred ON student_accounts (passkey_credential_id)
+WHERE passkey_credential_id IS NOT NULL;
 ```
 
 ### 5. Attendees Table (Unified Attendance Records)
