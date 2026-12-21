@@ -12,7 +12,7 @@ import {
     CircleCheck,
     AlertTriangle,
     Users,
-    Fingerprint,
+    Sparkles,
 } from '@/app/components/Icons';
 
 interface StudentRow {
@@ -25,7 +25,7 @@ interface StudentRow {
     course: string;
     email?: string;
     has_account: boolean;
-    has_passkey?: boolean;
+    has_face_id?: boolean;
     total_classes: number;
     total_present: number;
     total_absent: number;
@@ -249,17 +249,17 @@ export default function AdminStudentsPage() {
         setResetResult({ studentId: data.studentId, resetCode: data.resetCode });
     };
 
-    const handleResetPasskey = async (studentId: string) => {
-        if (!confirm(`Reset biometric passkey for ${studentId}? They will be able to bind a new device.`)) return;
-        const res = await fetch(`/api/admin/students/${encodeURIComponent(studentId)}/reset-passkey`, {
+    const handleResetFaceId = async (studentId: string) => {
+        if (!confirm(`Reset Face ID for ${studentId}? They will be able to re-enroll their face.`)) return;
+        const res = await fetch(`/api/admin/students/${encodeURIComponent(studentId)}/reset-face`, {
             method: 'POST',
         });
         const data = await res.json();
         if (!res.ok) {
-            showToast('error', data.error || 'Could not reset passkey.');
+            showToast('error', data.error || 'Could not reset Face ID.');
             return;
         }
-        showToast('success', data.message || `Passkey reset for ${studentId}.`);
+        showToast('success', data.message || `Face ID reset for ${studentId}.`);
         fetchStudents();
     };
 
@@ -423,23 +423,23 @@ export default function AdminStudentsPage() {
                                                     <span className={`status-badge ${s.has_account ? 'present' : 'expired'}`}>
                                                         {s.has_account ? 'Activated' : 'Pending'}
                                                     </span>
-                                                    {s.has_passkey && (
-                                                        <span className="status-badge active" title="Biometric Passkey Bound">
-                                                            Passkey
+                                                    {s.has_face_id && (
+                                                        <span className="status-badge active" title="Deep-Learning Face ID Enrolled">
+                                                            Face ID
                                                         </span>
                                                     )}
                                                 </div>
                                             </td>
                                             <td style={{ textAlign: 'right' }}>
                                                 <div style={{ display: 'inline-flex', gap: 6 }}>
-                                                    {s.has_passkey && (
+                                                    {s.has_face_id && (
                                                         <button
                                                             type="button"
                                                             className="btn btn-secondary btn-sm"
-                                                            title="Reset biometric passkey (allow binding a new device)"
-                                                            onClick={() => handleResetPasskey(s.student_id)}
+                                                            title="Reset Face ID (allow student to re-enroll)"
+                                                            onClick={() => handleResetFaceId(s.student_id)}
                                                         >
-                                                            <Fingerprint size={13} />
+                                                            <Sparkles size={13} />
                                                         </button>
                                                     )}
                                                     {s.has_account && (

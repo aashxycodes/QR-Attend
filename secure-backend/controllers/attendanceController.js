@@ -198,6 +198,9 @@ exports.markAttendance = async (req, res) => {
             .ilike('student_id', studentId)
             .maybeSingle();
 
+        if (regError) {
+            console.error('[REGISTRY LOOKUP ERROR]', regError);
+        }
         if (regError || !registeredStudent) {
             return res.status(403).json({
                 status: 'error',
@@ -215,36 +218,37 @@ exports.markAttendance = async (req, res) => {
         }
         const activeSession = sessionResult.session;
 
-        // Enforce WebAuthn biometric passkey proof bound to student_accounts
+        // Enforce deep-learning facial verification bound to student_accounts
         const { data: studentAccount, error: acctError } = await supabase
             .from('student_accounts')
-            .select('passkey_credential_id')
+            .select('face_descriptor')
             .ilike('student_id', studentId)
             .maybeSingle();
 
         if (acctError && isMissingColumnError(acctError)) {
-            if (process.env.REQUIRE_BIOMETRIC_PASSKEY !== 'false') {
+            if (process.env.REQUIRE_FACE_BIOMETRIC !== 'false') {
                 return res.status(500).json({
                     status: 'error',
-                    message: 'Passkey columns are missing in student_accounts. Run the SQL migration in Supabase_Instructions_Frontend.md.',
+                    message: 'Face biometric columns are missing in student_accounts. Run the SQL migration in Supabase_Instructions_Frontend.md.',
                 });
             }
         } else {
-            const registeredCredentialId = studentAccount?.passkey_credential_id || null;
-            const requireBiometric =
-                process.env.REQUIRE_BIOMETRIC_PASSKEY !== 'false' || Boolean(registeredCredentialId);
+            const hasRegisteredFace =
+                Array.isArray(studentAccount?.face_descriptor) && studentAccount.face_descriptor.length === 128;
+            const requireFace =
+                process.env.REQUIRE_FACE_BIOMETRIC !== 'false' || hasRegisteredFace;
 
-            if (requireBiometric) {
-                if (!registeredCredentialId) {
+            if (requireFace) {
+                if (!hasRegisteredFace) {
                     return res.status(403).json({
                         status: 'error',
-                        message: 'Biometric passkey not registered. Register your device passkey in the Student Portal first.',
+                        message: 'Face ID not registered yet. Register your face in the Student Portal first.',
                     });
                 }
                 if (!biometricProofToken) {
                     return res.status(403).json({
                         status: 'error',
-                        message: 'Biometric fingerprint / Face ID verification is required to mark attendance.',
+                        message: 'Live facial verification is required to mark attendance.',
                     });
                 }
                 const bioCheck = verifyBiometricProofToken(biometricProofToken, studentId, resolvedSessionId);
@@ -254,16 +258,10 @@ exports.markAttendance = async (req, res) => {
                         message: bioCheck.reason,
                     });
                 }
-                if (bioCheck.credentialId !== registeredCredentialId) {
-                    return res.status(403).json({
-                        status: 'error',
-                        message: 'Biometric proof does not match your registered device passkey.',
-                    });
-                }
                 if (usedTokens.has(`bio:${bioCheck.jti}`)) {
                     return res.status(409).json({
                         status: 'error',
-                        message: 'This biometric verification has already been used. Please scan again.',
+                        message: 'This facial verification has already been used. Please scan again.',
                     });
                 }
                 req._consumedBioJti = `bio:${bioCheck.jti}`;

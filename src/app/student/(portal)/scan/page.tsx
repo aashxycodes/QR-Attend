@@ -12,10 +12,10 @@ import {
     CircleCheck,
     AlertTriangle,
     ArrowRight,
-    Fingerprint,
+    Sparkles,
 } from '@/app/components/Icons';
 import { useStudentPortal } from '../layout';
-import { registerDevicePasskey, verifyDevicePasskeyForSession } from '@/lib/webauthnClient';
+import FaceBiometricModal from '@/app/components/FaceBiometricModal';
 
 interface CameraDevice {
     id: string;
@@ -89,12 +89,14 @@ export default function StudentScanPage() {
 
     const [manualInput, setManualInput] = useState('');
     const [submitting, setSubmitting] = useState(false);
-    const [registeringPasskey, setRegisteringPasskey] = useState(false);
+    const [faceModalMode, setFaceModalMode] = useState<'register' | 'verify' | null>(null);
+    const [pendingScan, setPendingScan] = useState<{ sessionId: string; qrToken: string } | null>(null);
     const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const [markedResult, setMarkedResult] = useState<{
         sessionTitle: string;
         subject: string;
         markedAt: string;
+        confidence?: number;
     } | null>(null);
 
     const showToast = (type: 'success' | 'error', message: string) => {
@@ -131,6 +133,39 @@ export default function StudentScanPage() {
 
         try {
             await refreshStudent();
+            const authRes = await fetch('/api/student/auth/me', { cache: 'no-store' });
+            const authJson = await authRes.json().catch(() => ({}));
+            const liveToken = authJson.backendAuthToken || backendAuthToken;
+
+            if (!liveToken) {
+                showToast('error', 'Your student session expired. Please sign in again.');
+                router.push('/student/login');
+                return;
+            }
+
+            // Release rear QR camera before opening front camera for ML Face ID
+            await stopScanner();
+
+            if (!authJson.student?.hasFaceId) {
+                showToast('error', 'Please register your Face ID first before marking attendance.');
+                setFaceModalMode('register');
+                return;
+            }
+
+            setPendingScan(parsed);
+            setFaceModalMode('verify');
+        } catch {
+            showToast('error', 'Network error while preparing facial verification.');
+        } finally {
+            setSubmitting(false);
+            setTimeout(() => { submittingLockRef.current = false; }, 1000);
+        }
+    }, [backendAuthToken, refreshStudent, router, stopScanner]);
+
+    const completeMarkWithFaceProof = useCallback(async (biometricProofToken: string, confidence?: number) => {
+        if (!pendingScan) return;
+        setSubmitting(true);
+        try {
             const API_URL = process.env.NEXT_PUBLIC_SECURE_API_URL || 'http://localhost:5000';
             const deviceId = getOrCreateDeviceId();
 
@@ -144,21 +179,6 @@ export default function StudentScanPage() {
                 return;
             }
 
-            if (!authJson.student?.hasPasskey) {
-                showToast('error', 'Please bind your device biometric passkey first before scanning.');
-                return;
-            }
-
-            // Require live Fingerprint / Face ID verification bound to this student & session
-            let biometricProofToken = '';
-            try {
-                const bio = await verifyDevicePasskeyForSession(parsed.sessionId);
-                biometricProofToken = bio.biometricProofToken;
-            } catch (bioErr) {
-                showToast('error', bioErr instanceof Error ? bioErr.message : 'Biometric verification failed.');
-                return;
-            }
-
             const res = await fetch(`${API_URL}/api/v1/attendance/mark`, {
                 method: 'POST',
                 headers: {
@@ -166,8 +186,8 @@ export default function StudentScanPage() {
                     Authorization: `Bearer ${liveToken}`,
                 },
                 body: JSON.stringify({
-                    sessionId: parsed.sessionId,
-                    qrToken: parsed.qrToken,
+                    sessionId: pendingScan.sessionId,
+                    qrToken: pendingScan.qrToken,
                     deviceId,
                     biometricProofToken,
                 }),
@@ -179,20 +199,20 @@ export default function StudentScanPage() {
                 return;
             }
 
-            await stopScanner();
+            setPendingScan(null);
             setMarkedResult({
                 sessionTitle: data.data?.sessionTitle || 'Attendance Session',
                 subject: data.data?.subject || 'General',
                 markedAt: data.data?.markedAt || new Date().toISOString(),
+                confidence,
             });
             showToast('success', data.message || 'Attendance marked as Present!');
         } catch {
-            showToast('error', 'Network error while verifying QR code.');
+            showToast('error', 'Network error while verifying QR attendance.');
         } finally {
             setSubmitting(false);
-            setTimeout(() => { submittingLockRef.current = false; }, 1500);
         }
-    }, [backendAuthToken, refreshStudent, router, stopScanner]);
+    }, [pendingScan, backendAuthToken, router]);
 
     const startCameraAt = useCallback(async (cameraIdOrFacing: string | { facingMode: string }) => {
         setCameraError('');
@@ -284,17 +304,9 @@ export default function StudentScanPage() {
         await submitQrScan(manualInput);
     };
 
-    const handleRegisterPasskey = async () => {
-        setRegisteringPasskey(true);
-        try {
-            const res = await registerDevicePasskey();
-            await refreshStudent();
-            showToast('success', res.message);
-        } catch (err) {
-            showToast('error', err instanceof Error ? err.message : 'Could not register passkey.');
-        } finally {
-            setRegisteringPasskey(false);
-        }
+    const handleOpenFaceRegistration = async () => {
+        await stopScanner();
+        setFaceModalMode('register');
     };
 
     return (
@@ -311,26 +323,25 @@ export default function StudentScanPage() {
                 </Link>
             </div>
 
-            {student && !student.hasPasskey && (
+            {student && !student.hasFaceId && (
                 <div className="glass-card mb-32" style={{ borderColor: 'var(--border-accent)' }}>
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
                         <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flex: 1, minWidth: 220 }}>
-                            <span style={{ color: 'var(--accent-primary)', marginTop: 2 }}><Fingerprint size={24} /></span>
+                            <span style={{ color: 'var(--accent-primary)', marginTop: 2 }}><Sparkles size={24} /></span>
                             <div>
-                                <h2 style={{ fontSize: '1rem', fontWeight: 700 }}>Bind Device Biometric Passkey</h2>
+                                <h2 style={{ fontSize: '1rem', fontWeight: 700 }}>Enroll Deep-Learning Face ID</h2>
                                 <p style={{ fontSize: '0.84rem', color: 'var(--text-secondary)', marginTop: 4 }}>
-                                    To prevent proxy check-ins, attendance requires Fingerprint / Face ID verification bound to your personal device (one-time setup; only an admin can reset it).
+                                    Register your face once using 128-D neural facial recognition. Every QR attendance check-in will require live facial verification to prevent proxy attendance.
                                 </p>
                             </div>
                         </div>
                         <button
                             type="button"
                             className="btn btn-primary"
-                            onClick={handleRegisterPasskey}
-                            disabled={registeringPasskey}
+                            onClick={handleOpenFaceRegistration}
                         >
-                            <Fingerprint size={16} />
-                            {registeringPasskey ? 'Registering...' : 'Register Passkey'}
+                            <Sparkles size={16} />
+                            Register Face ID
                         </button>
                     </div>
                 </div>
@@ -347,6 +358,7 @@ export default function StudentScanPage() {
                     </p>
                     <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', fontFamily: 'var(--font-mono)', marginTop: 8 }}>
                         {student?.studentId} / {new Date(markedResult.markedAt).toLocaleString()}
+                        {markedResult.confidence ? ` · Face Match ${markedResult.confidence}%` : ''}
                     </p>
                     <div style={{ display: 'flex', gap: 12, justifyContent: 'center', marginTop: 24, flexWrap: 'wrap' }}>
                         <Link href="/student/dashboard" className="btn btn-primary">
@@ -458,6 +470,27 @@ export default function StudentScanPage() {
                     </div>
                 </div>
             )}
+
+            <FaceBiometricModal
+                isOpen={faceModalMode !== null}
+                mode={faceModalMode || 'verify'}
+                sessionId={pendingScan?.sessionId}
+                studentName={student?.fullName}
+                onClose={() => {
+                    setFaceModalMode(null);
+                    setPendingScan(null);
+                }}
+                onSuccess={async (res) => {
+                    const currentMode = faceModalMode;
+                    setFaceModalMode(null);
+                    if (currentMode === 'register') {
+                        await refreshStudent();
+                        showToast('success', res.message || 'Face ID enrolled successfully!');
+                    } else if (res.biometricProofToken) {
+                        await completeMarkWithFaceProof(res.biometricProofToken, res.confidence);
+                    }
+                }}
+            />
 
             {toast && (
                 <div className={`toast toast-${toast.type}`}>

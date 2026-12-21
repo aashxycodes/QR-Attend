@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthAdmin } from '@/lib/auth';
-import { clearStudentPasskey, getStudentAccountById, normalizeStudentId } from '@/lib/db';
+import { clearStudentFaceDescriptor, getStudentAccountById, normalizeStudentId } from '@/lib/db';
 
 export async function POST(
     _request: NextRequest,
@@ -23,13 +23,13 @@ export async function POST(
             );
         }
 
-        await clearStudentPasskey(normalizedId);
+        await clearStudentFaceDescriptor(normalizedId);
         return NextResponse.json({
             studentId: normalizedId,
-            message: `Biometric passkey reset for ${normalizedId}. They can bind a new device on next login.`,
+            message: `Face ID reset for ${normalizedId}. They can re-enroll their face on next scan.`,
         });
     } catch (error) {
-        console.error('Reset student passkey error:', error);
-        return NextResponse.json({ error: 'Failed to reset student passkey.' }, { status: 500 });
+        console.error('Reset student Face ID error:', error);
+        return NextResponse.json({ error: 'Failed to reset student Face ID.' }, { status: 500 });
     }
 }

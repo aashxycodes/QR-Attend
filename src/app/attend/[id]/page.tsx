@@ -10,9 +10,9 @@ import {
     AlertTriangle,
     Home,
     ArrowRight,
-    Fingerprint,
+    Sparkles,
 } from '../../components/Icons';
-import { registerDevicePasskey, verifyDevicePasskeyForSession } from '@/lib/webauthnClient';
+import FaceBiometricModal from '@/app/components/FaceBiometricModal';
 
 interface SessionInfo {
     id: string;
@@ -50,12 +50,13 @@ function AttendContent() {
     const [studentInfo, setStudentInfo] = useState<{
         studentId: string;
         fullName: string;
-        hasPasskey?: boolean;
+        hasFaceId?: boolean;
     } | null>(null);
     const [backendAuthToken, setBackendAuthToken] = useState('');
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
-    const [registering, setRegistering] = useState(false);
+    const [faceModalMode, setFaceModalMode] = useState<'register' | 'verify' | null>(null);
+    const [matchConfidence, setMatchConfidence] = useState<number | null>(null);
     const [success, setSuccess] = useState(false);
     const [error, setError] = useState('');
     const [requiresLogin, setRequiresLogin] = useState(false);
@@ -100,26 +101,11 @@ function AttendContent() {
         loadState();
     }, [loadState]);
 
-    const handleRegisterPasskey = async () => {
-        setError('');
-        setRegistering(true);
-        try {
-            await registerDevicePasskey();
-            await loadState();
-        } catch (err) {
-            setError(err instanceof Error ? err.message : 'Could not register biometric passkey.');
-        } finally {
-            setRegistering(false);
-        }
-    };
-
-    const handleVerifyAndMark = async () => {
+    const handleMarkWithFaceProof = async (biometricProofToken: string, confidence?: number) => {
         if (!qrToken || !backendAuthToken) return;
         setError('');
         setSubmitting(true);
         try {
-            const { biometricProofToken } = await verifyDevicePasskeyForSession(sessionId);
-
             const API_URL = process.env.NEXT_PUBLIC_SECURE_API_URL || 'http://localhost:5000';
             const markRes = await fetch(`${API_URL}/api/v1/attendance/mark`, {
                 method: 'POST',
@@ -140,9 +126,10 @@ function AttendContent() {
                 setError(markData.message || markData.error || 'Could not verify attendance.');
                 return;
             }
+            setMatchConfidence(confidence ?? null);
             setSuccess(true);
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Biometric verification failed.');
+            setError(err instanceof Error ? err.message : 'Facial verification failed.');
         } finally {
             setSubmitting(false);
         }
@@ -217,6 +204,7 @@ function AttendContent() {
                         <p style={{ fontSize: '0.95rem', fontWeight: 600 }}>{studentInfo.fullName}</p>
                         <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 4, fontFamily: 'var(--font-mono)' }}>
                             {studentInfo.studentId} / {new Date().toLocaleString()}
+                            {matchConfidence !== null ? ` · Face Match ${matchConfidence}%` : ''}
                         </p>
                     </div>
                     <Link href="/student/dashboard" className="btn btn-primary w-full mt-24">
@@ -235,7 +223,7 @@ function AttendContent() {
                     <span className="brand-icon"><ClipboardCheck size={15} color="#fff" /></span>
                     <span className="brand-name">Attend<span className="brand-accent">X</span></span>
                 </Link>
-                <h1>Biometric Check-in</h1>
+                <h1>Facial Biometric Check-in</h1>
                 <p className="session-title">{session.title}</p>
                 {studentInfo && (
                     <p style={{ color: 'var(--text-muted)', fontSize: '0.82rem', fontFamily: 'var(--font-mono)', marginTop: 6 }}>
@@ -250,30 +238,29 @@ function AttendContent() {
                     </div>
                 )}
 
-                {studentInfo && !studentInfo.hasPasskey ? (
+                {studentInfo && !studentInfo.hasFaceId ? (
                     <div style={{ marginTop: 18 }}>
                         <p style={{ fontSize: '0.86rem', color: 'var(--text-secondary)', marginBottom: 14 }}>
-                            Bind your device Fingerprint / Face ID passkey once before marking attendance.
+                            Enroll your Face ID once using deep-learning facial recognition before marking attendance.
                         </p>
                         <button
                             type="button"
                             className="btn btn-primary w-full"
-                            onClick={handleRegisterPasskey}
-                            disabled={registering}
+                            onClick={() => setFaceModalMode('register')}
                         >
-                            <Fingerprint size={16} />
-                            {registering ? 'Registering...' : 'Register Device Biometric Passkey'}
+                            <Sparkles size={16} />
+                            Enroll Face ID
                         </button>
                     </div>
                 ) : qrToken ? (
                     <button
                         type="button"
                         className="btn btn-primary w-full mt-24"
-                        onClick={handleVerifyAndMark}
+                        onClick={() => setFaceModalMode('verify')}
                         disabled={submitting}
                     >
-                        <Fingerprint size={16} />
-                        {submitting ? 'Verifying Biometric...' : 'Verify Fingerprint / Face ID & Mark Present'}
+                        <Sparkles size={16} />
+                        {submitting ? 'Marking Attendance...' : 'Verify Face ID & Mark Present'}
                     </button>
                 ) : (
                     <Link href="/student/scan" className="btn btn-primary w-full mt-16">
@@ -281,6 +268,23 @@ function AttendContent() {
                     </Link>
                 )}
             </div>
+
+            <FaceBiometricModal
+                isOpen={faceModalMode !== null}
+                mode={faceModalMode || 'verify'}
+                sessionId={sessionId}
+                studentName={studentInfo?.fullName}
+                onClose={() => setFaceModalMode(null)}
+                onSuccess={async (res) => {
+                    const currentMode = faceModalMode;
+                    setFaceModalMode(null);
+                    if (currentMode === 'register') {
+                        await loadState();
+                    } else if (res.biometricProofToken) {
+                        await handleMarkWithFaceProof(res.biometricProofToken, res.confidence);
+                    }
+                }}
+            />
         </div>
     );
 }

@@ -158,25 +158,24 @@ function verifyProjectorPin(sessionId, providedPin) {
 
 function verifyBiometricProofToken(token, expectedStudentId, expectedSessionId) {
     const payload = verifySignedToken(token);
-    if (!payload || payload.typ !== 'biometric_proof') {
-        return { valid: false, reason: 'Invalid biometric verification proof.' };
+    if (!payload || (payload.typ !== 'face_proof' && payload.typ !== 'biometric_proof')) {
+        return { valid: false, reason: 'Invalid facial verification proof.' };
     }
     if (String(payload.studentId || '').trim().toUpperCase() !== String(expectedStudentId).trim().toUpperCase()) {
-        return { valid: false, reason: 'Biometric proof belongs to a different student.' };
+        return { valid: false, reason: 'Facial proof belongs to a different student.' };
     }
     if (String(payload.sessionId || '').trim() !== String(expectedSessionId).trim()) {
-        return { valid: false, reason: 'Biometric proof does not match this attendance session.' };
+        return { valid: false, reason: 'Facial proof does not match this attendance session.' };
     }
     const now = Math.floor(Date.now() / 1000);
     if (typeof payload.exp !== 'number' || now > payload.exp) {
-        return { valid: false, reason: 'Biometric verification expired. Please verify again.' };
+        return { valid: false, reason: 'Facial verification expired. Please scan again.' };
     }
-    if (!payload.credentialId || !payload.jti) {
-        return { valid: false, reason: 'Malformed biometric proof.' };
+    if (!payload.jti) {
+        return { valid: false, reason: 'Malformed facial proof.' };
     }
     return {
         valid: true,
-        credentialId: String(payload.credentialId),
         jti: String(payload.jti),
         exp: payload.exp,
     };

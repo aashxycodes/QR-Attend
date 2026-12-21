@@ -1,6 +1,5 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import crypto from 'node:crypto';
 import path from 'node:path';
 import {
     TIMETABLE_CSV_TEMPLATE,
@@ -19,12 +18,13 @@ import {
 import { createQrToken, createStudentBackendAuthToken, getProjectorPinInfo } from '../src/lib/qrSecurity';
 import { checkRateLimit } from '../src/lib/rateLimit';
 import {
-    createWebAuthnChallengeToken,
-    verifyWebAuthnChallengeToken,
-    verifyRegistrationResponse,
-    verifyAssertionResponse,
-    createBiometricProofToken,
-} from '../src/lib/webauthn';
+    FACE_MATCH_THRESHOLD,
+    DUPLICATE_FACE_THRESHOLD,
+    validateFaceDescriptor,
+    euclideanDistance,
+    distanceToConfidencePercent,
+    createFaceProofToken,
+} from '../src/lib/faceAuth';
 import { computeStudentAttendanceFromData, type RegisteredStudent, type Session } from '../src/lib/db';
 
 process.env.JWT_SECRET = 'test-jwt-secret-for-unit-tests-123456';
@@ -332,144 +332,38 @@ test('Rate limiter blocks excessive requests within the time window', () => {
     assert.ok(blocked.retryAfterSeconds >= 1);
 });
 
-function encodeCborBytes(buf: Buffer): Buffer {
-    const len = buf.length;
-    if (len < 24) return Buffer.concat([Buffer.from([0x40 | len]), buf]);
-    if (len < 256) return Buffer.concat([Buffer.from([0x58, len]), buf]);
-    const hdr = Buffer.alloc(3);
-    hdr[0] = 0x59;
-    hdr.writeUInt16BE(len, 1);
-    return Buffer.concat([hdr, buf]);
-}
+test('Deep-learning 128-D face descriptor validation, distance matching, and face proof token work end-to-end', async () => {
+    const enrolled = Array.from({ length: 128 }, (_, i) => (i % 2 === 0 ? 0.12 : -0.08));
+    const samePersonLive = enrolled.map((v, i) => v + (i % 3 === 0 ? 0.015 : -0.01));
+    const differentPerson = enrolled.map((v) => -v);
 
-function encodeCborText(str: string): Buffer {
-    const buf = Buffer.from(str, 'utf8');
-    return Buffer.concat([Buffer.from([0x60 | buf.length]), buf]);
-}
+    assert.ok(validateFaceDescriptor(enrolled));
+    assert.equal(validateFaceDescriptor(new Array(128).fill(0)), null); // reject zero vector
+    assert.equal(validateFaceDescriptor([0.1, 0.2]), null); // reject wrong dimensions
 
-function encodeCborInt(n: number): Buffer {
-    if (n >= 0) return Buffer.from([n]);
-    return Buffer.from([0x20 | (-1 - n)]);
-}
+    const sameDist = euclideanDistance(enrolled, samePersonLive);
+    const diffDist = euclideanDistance(enrolled, differentPerson);
 
-test('WebAuthn CBOR registration, ECDSA assertion verification, and biometric proof token work end-to-end', async () => {
-    const { publicKey, privateKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
-    const jwk = publicKey.export({ format: 'jwk' }) as { x: string; y: string };
-    const xBuf = Buffer.from(jwk.x, 'base64url');
-    const yBuf = Buffer.from(jwk.y, 'base64url');
+    assert.ok(sameDist < FACE_MATCH_THRESHOLD);
+    assert.ok(diffDist > FACE_MATCH_THRESHOLD);
+    assert.ok(sameDist < DUPLICATE_FACE_THRESHOLD);
+    assert.ok(distanceToConfidencePercent(sameDist) >= 85);
 
-    // Encode COSE EC2 P-256 map: {1: 2, 3: -7, -1: 1, -2: x, -3: y}
-    const coseKey = Buffer.concat([
-        Buffer.from([0xa5]),
-        encodeCborInt(1), encodeCborInt(2),
-        encodeCborInt(3), encodeCborInt(-7),
-        encodeCborInt(-1), encodeCborInt(1),
-        encodeCborInt(-2), encodeCborBytes(xBuf),
-        encodeCborInt(-3), encodeCborBytes(yBuf),
-    ]);
-
-    const rpId = 'localhost';
-    const origin = 'http://localhost:3000';
-    const regChallenge = createWebAuthnChallengeToken({
+    const faceProof = createFaceProofToken({
         studentId: 'STU2026001',
-        purpose: 'register',
-        rpId,
-        origin,
-    });
-
-    const credId = Buffer.from('test-cred-id-1234');
-    const credIdLenBuf = Buffer.alloc(2);
-    credIdLenBuf.writeUInt16BE(credId.length, 0);
-    const rpHash = crypto.createHash('sha256').update(rpId).digest();
-    const authData = Buffer.concat([
-        rpHash,
-        Buffer.from([0x45]), // UP (0x01) + UV (0x04) + AT (0x40)
-        Buffer.from([0, 0, 0, 1]), // counter = 1
-        Buffer.alloc(16), // aaguid
-        credIdLenBuf,
-        credId,
-        coseKey,
-    ]);
-
-    const attestationObject = Buffer.concat([
-        Buffer.from([0xa3]),
-        encodeCborText('fmt'), encodeCborText('none'),
-        encodeCborText('attStmt'), Buffer.from([0xa0]),
-        encodeCborText('authData'), encodeCborBytes(authData),
-    ]);
-
-    const regClientData = Buffer.from(JSON.stringify({
-        type: 'webauthn.create',
-        challenge: regChallenge.challenge,
-        origin,
-    })).toString('base64url');
-
-    const regChallengeCheck = verifyWebAuthnChallengeToken(regChallenge.challengeToken, 'register', 'STU2026001');
-    assert.equal(regChallengeCheck.valid, true);
-
-    const registered = verifyRegistrationResponse({
-        clientDataJSONB64: regClientData,
-        attestationObjectB64: attestationObject.toString('base64url'),
-        expectedChallenge: regChallenge.challenge,
-        expectedOrigin: origin,
-        expectedRpId: rpId,
-    });
-
-    assert.equal(registered.credentialId, credId.toString('base64url'));
-    assert.equal(registered.algorithm, -7);
-
-    // Assertion (Attendance check-in)
-    const attChallenge = createWebAuthnChallengeToken({
-        studentId: 'STU2026001',
-        purpose: 'attend',
-        rpId,
-        origin,
-        sessionId: 'sess-bio-1',
-    });
-
-    const getClientDataBuf = Buffer.from(JSON.stringify({
-        type: 'webauthn.get',
-        challenge: attChallenge.challenge,
-        origin,
-    }));
-    const getAuthData = Buffer.concat([
-        rpHash,
-        Buffer.from([0x05]), // UP + UV
-        Buffer.from([0, 0, 0, 2]), // counter = 2 (> 1)
-    ]);
-    const signedPayload = Buffer.concat([
-        getAuthData,
-        crypto.createHash('sha256').update(getClientDataBuf).digest(),
-    ]);
-    const sig = crypto.sign('sha256', signedPayload, privateKey);
-
-    const assertion = verifyAssertionResponse({
-        clientDataJSONB64: getClientDataBuf.toString('base64url'),
-        authenticatorDataB64: getAuthData.toString('base64url'),
-        signatureB64: sig.toString('base64url'),
-        expectedChallenge: attChallenge.challenge,
-        expectedOrigin: origin,
-        expectedRpId: rpId,
-        storedPublicKeyPem: registered.publicKeyPem,
-        storedCounter: registered.signCount,
-    });
-    assert.equal(assertion.newCounter, 2);
-
-    // Biometric proof token verifies in Express secure-backend
-    const bioProof = createBiometricProofToken({
-        studentId: 'STU2026001',
-        sessionId: 'sess-bio-1',
-        credentialId: registered.credentialId,
+        sessionId: 'sess-face-1',
+        distance: sameDist,
     });
     const backendQrPath = path.resolve(process.cwd(), 'secure-backend/utils/qrSecurity.js');
     const backendQr = await import(backendQrPath) as {
-        verifyBiometricProofToken: (t: string, s: string, sess: string) => { valid: boolean; credentialId?: string };
+        verifyBiometricProofToken: (t: string, s: string, sess: string) => { valid: boolean; jti?: string };
     };
-    const proofCheck = backendQr.verifyBiometricProofToken(bioProof, 'STU2026001', 'sess-bio-1');
-    assert.equal(proofCheck.valid, true);
-    assert.equal(proofCheck.credentialId, registered.credentialId);
 
-    // Wrong session or wrong student rejected
-    assert.equal(backendQr.verifyBiometricProofToken(bioProof, 'STU2026002', 'sess-bio-1').valid, false);
-    assert.equal(backendQr.verifyBiometricProofToken(bioProof, 'STU2026001', 'sess-other').valid, false);
+    const proofCheck = backendQr.verifyBiometricProofToken(faceProof, 'STU2026001', 'sess-face-1');
+    assert.equal(proofCheck.valid, true);
+    assert.ok(proofCheck.jti);
+
+    // Wrong student or wrong session rejected
+    assert.equal(backendQr.verifyBiometricProofToken(faceProof, 'STU2026002', 'sess-face-1').valid, false);
+    assert.equal(backendQr.verifyBiometricProofToken(faceProof, 'STU2026001', 'sess-other').valid, false);
 });

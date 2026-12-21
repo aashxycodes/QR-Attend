@@ -1,0 +1,91 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getAuthStudent } from '@/lib/studentAuth';
+import { getStudentAccountById } from '@/lib/db';
+import {
+    FACE_MATCH_THRESHOLD,
+    createFaceProofToken,
+    distanceToConfidencePercent,
+    euclideanDistance,
+    validateFaceDescriptor,
+} from '@/lib/faceAuth';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+
+export async function POST(request: NextRequest) {
+    const auth = await getAuthStudent();
+    if (!auth) {
+        return NextResponse.json({ error: 'Student login required.' }, { status: 401 });
+    }
+
+    const ip = getClientIp(request);
+    const limit = checkRateLimit(`face-verify:${auth.studentId}:${ip}`, 30, 10 * 60 * 1000);
+    if (!limit.allowed) {
+        return NextResponse.json(
+            { error: `Too many facial verification attempts. Retry in ${limit.retryAfterSeconds}s.` },
+            { status: 429 }
+        );
+    }
+
+    try {
+        const body = await request.json();
+        const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
+        const descriptor = validateFaceDescriptor(body.descriptor);
+        const livenessPassed = body.livenessPassed === true;
+
+        if (!sessionId) {
+            return NextResponse.json({ error: 'Session ID is required.' }, { status: 400 });
+        }
+
+        if (!descriptor) {
+            return NextResponse.json({ error: 'Invalid face descriptor.' }, { status: 400 });
+        }
+
+        if (!livenessPassed) {
+            return NextResponse.json({ error: 'Live facial liveness check did not pass.' }, { status: 403 });
+        }
+
+        const account = await getStudentAccountById(auth.studentId);
+        if (!account || !account.face_descriptor || !Array.isArray(account.face_descriptor)) {
+            return NextResponse.json(
+                { error: 'Face ID is not registered yet. Register your face in the Student Portal first.' },
+                { status: 403 }
+            );
+        }
+
+        const storedDescriptor = validateFaceDescriptor(account.face_descriptor);
+        if (!storedDescriptor) {
+            return NextResponse.json(
+                { error: 'Stored Face ID template is invalid. Ask an administrator to reset your Face ID.' },
+                { status: 500 }
+            );
+        }
+
+        const distance = euclideanDistance(descriptor, storedDescriptor);
+        const confidence = distanceToConfidencePercent(distance);
+
+        if (distance > FACE_MATCH_THRESHOLD) {
+            return NextResponse.json(
+                {
+                    error: `Facial verification failed (similarity ${confidence}%). Look directly at the camera in clear lighting.`,
+                    distance: Number(distance.toFixed(4)),
+                    confidence,
+                },
+                { status: 403 }
+            );
+        }
+
+        const biometricProofToken = createFaceProofToken({
+            studentId: auth.studentId,
+            sessionId,
+            distance,
+        });
+
+        return NextResponse.json({
+            biometricProofToken,
+            distance: Number(distance.toFixed(4)),
+            confidence,
+        });
+    } catch (error) {
+        console.error('Face verify error:', error);
+        return NextResponse.json({ error: 'Failed to verify Face ID.' }, { status: 500 });
+    }
+}

@@ -1,10 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { Sun, Moon, Key, CircleCheck, AlertTriangle, Fingerprint } from '@/app/components/Icons';
+import { Sun, Moon, Key, CircleCheck, AlertTriangle, Sparkles } from '@/app/components/Icons';
 import { useTheme } from '@/app/providers';
 import { useStudentPortal } from '../layout';
-import { registerDevicePasskey } from '@/lib/webauthnClient';
+import FaceBiometricModal from '@/app/components/FaceBiometricModal';
 
 export default function StudentSettingsPage() {
     const { theme, setTheme } = useTheme();
@@ -13,7 +13,7 @@ export default function StudentSettingsPage() {
     const [newPassword, setNewPassword] = useState('');
     const [confirmPassword, setConfirmPassword] = useState('');
     const [saving, setSaving] = useState(false);
-    const [bindingPasskey, setBindingPasskey] = useState(false);
+    const [showFaceEnroll, setShowFaceEnroll] = useState(false);
     const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
     const showToast = (type: 'success' | 'error', message: string) => {
@@ -50,19 +50,6 @@ export default function StudentSettingsPage() {
         }
     };
 
-    const handleBindPasskey = async () => {
-        setBindingPasskey(true);
-        try {
-            const res = await registerDevicePasskey();
-            await refreshStudent();
-            showToast('success', res.message);
-        } catch (err) {
-            showToast('error', err instanceof Error ? err.message : 'Failed to register passkey.');
-        } finally {
-            setBindingPasskey(false);
-        }
-    };
-
     return (
         <div style={{ maxWidth: 720, margin: '0 auto' }}>
             <div className="dashboard-header">
@@ -72,30 +59,29 @@ export default function StudentSettingsPage() {
             <div className="profile-page">
                 <div className="profile-section">
                     <h2 style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <Fingerprint size={16} color="var(--accent-primary)" /> Biometric Passkey (Anti-Proxy)
+                        <Sparkles size={16} color="var(--accent-primary)" /> Face ID Biometric (Deep Learning)
                     </h2>
                     <div className="account-row">
                         <div>
                             <p style={{ fontWeight: 500 }}>
-                                {student?.hasPasskey ? 'Bound to your registered device' : 'Not registered yet'}
+                                {student?.hasFaceId ? 'Face ID enrolled & locked' : 'Not enrolled yet'}
                             </p>
                             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                                {student?.hasPasskey
-                                    ? 'Fingerprint / Face ID verification is active for QR attendance. Contact your administrator to reset if you change phones.'
-                                    : 'Bind your device fingerprint or Face ID once so only you can mark attendance with your account.'}
+                                {student?.hasFaceId
+                                    ? 'Live 128-D neural facial verification is required on every QR attendance scan. Contact your administrator to reset your Face ID.'
+                                    : 'Enroll your face once using deep-learning facial recognition so only you can mark attendance with your Student ID.'}
                             </p>
                         </div>
-                        {student?.hasPasskey ? (
-                            <span className="status-badge present">Active</span>
+                        {student?.hasFaceId ? (
+                            <span className="status-badge present">Enrolled</span>
                         ) : (
                             <button
                                 type="button"
                                 className="btn btn-primary btn-sm"
-                                onClick={handleBindPasskey}
-                                disabled={bindingPasskey}
+                                onClick={() => setShowFaceEnroll(true)}
                             >
-                                <Fingerprint size={14} />
-                                {bindingPasskey ? 'Registering...' : 'Register Passkey'}
+                                <Sparkles size={14} />
+                                Enroll Face ID
                             </button>
                         )}
                     </div>
@@ -107,7 +93,7 @@ export default function StudentSettingsPage() {
                         <div>
                             <p style={{ fontWeight: 500 }}>Color Theme</p>
                             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                                Switch between dark charcoal and light mode
+                                Switch between dark and light mode
                             </p>
                         </div>
                         <div style={{ display: 'flex', gap: 8 }}>
@@ -179,6 +165,18 @@ export default function StudentSettingsPage() {
                     </form>
                 </div>
             </div>
+
+            <FaceBiometricModal
+                isOpen={showFaceEnroll}
+                mode="register"
+                studentName={student?.fullName}
+                onClose={() => setShowFaceEnroll(false)}
+                onSuccess={async (res) => {
+                    setShowFaceEnroll(false);
+                    await refreshStudent();
+                    showToast('success', res.message || 'Face ID enrolled successfully!');
+                }}
+            />
 
             {toast && (
                 <div className={`toast toast-${toast.type}`}>

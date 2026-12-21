@@ -658,11 +658,8 @@ export interface StudentAccount {
     bio?: string;
     reset_token_hash?: string | null;
     reset_token_expires_at?: string | null;
-    passkey_credential_id?: string | null;
-    passkey_public_key?: string | null;
-    passkey_algorithm?: number | null;
-    passkey_counter?: number | null;
-    passkey_registered_at?: string | null;
+    face_descriptor?: number[] | null;
+    face_registered_at?: string | null;
     created_at: string;
 }
 
@@ -687,7 +684,7 @@ export async function getRegisteredStudentById(studentId: string): Promise<Regis
 
 export interface RegistryStudentWithStats extends RegisteredStudent {
     has_account: boolean;
-    has_passkey: boolean;
+    has_face_id: boolean;
     total_classes: number;
     total_present: number;
     total_absent: number;
@@ -794,7 +791,7 @@ export async function listRegisteredStudents(): Promise<RegistryStudentWithStats
             .order('created_at', { ascending: false }),
         supabase
             .from('student_accounts')
-            .select('student_id, passkey_credential_id'),
+            .select('student_id, face_registered_at'),
         supabase
             .from('sessions_dashboard')
             .select('*')
@@ -804,8 +801,8 @@ export async function listRegisteredStudents(): Promise<RegistryStudentWithStats
             .select('*'),
     ]);
 
-    let accountRows: Array<{ student_id: string; passkey_credential_id?: string | null }> =
-        (accountsResInitial.data as Array<{ student_id: string; passkey_credential_id?: string | null }>) || [];
+    let accountRows: Array<{ student_id: string; face_registered_at?: string | null }> =
+        (accountsResInitial.data as Array<{ student_id: string; face_registered_at?: string | null }>) || [];
 
     if (accountsResInitial.error && isMissingColumnError(accountsResInitial.error)) {
         const fallbackRes = await supabase.from('student_accounts').select('student_id');
@@ -819,9 +816,9 @@ export async function listRegisteredStudents(): Promise<RegistryStudentWithStats
 
     const students = studentsRes.data as RegisteredStudent[];
     const accountSet = new Set(accountRows.map((a) => normalizeStudentId(a.student_id)));
-    const passkeySet = new Set(
+    const faceIdSet = new Set(
         accountRows
-            .filter((a) => Boolean(a.passkey_credential_id))
+            .filter((a) => Boolean(a.face_registered_at))
             .map((a) => normalizeStudentId(a.student_id))
     );
     const allSessions = (sessionsRes.data || []) as Session[];
@@ -842,7 +839,7 @@ export async function listRegisteredStudents(): Promise<RegistryStudentWithStats
         return {
             ...s,
             has_account: accountSet.has(normSid),
-            has_passkey: passkeySet.has(normSid),
+            has_face_id: faceIdSet.has(normSid),
             total_classes: stats.totalClasses,
             total_present: stats.totalPresent,
             total_absent: stats.totalAbsent,
@@ -1077,23 +1074,39 @@ export async function setStudentResetToken(
     if (error) throw error;
 }
 
-export async function saveStudentPasskey(params: {
-    studentId: string;
-    credentialId: string;
-    publicKeyPem: string;
-    algorithm: number;
-    counter: number;
-}): Promise<StudentAccount> {
+export async function listRegisteredFaceDescriptors(): Promise<
+    Array<{ student_id: string; face_descriptor: number[] }>
+> {
+    const { data, error } = await supabase
+        .from('student_accounts')
+        .select('student_id, face_descriptor')
+        .not('face_descriptor', 'is', null);
+
+    if (error || !data) return [];
+
+    const results: Array<{ student_id: string; face_descriptor: number[] }> = [];
+    for (const row of data as Array<{ student_id: string; face_descriptor: unknown }>) {
+        if (Array.isArray(row.face_descriptor) && row.face_descriptor.length === 128) {
+            results.push({
+                student_id: normalizeStudentId(row.student_id),
+                face_descriptor: row.face_descriptor as number[],
+            });
+        }
+    }
+    return results;
+}
+
+export async function saveStudentFaceDescriptor(
+    studentId: string,
+    descriptor: number[]
+): Promise<StudentAccount> {
     const { data, error } = await supabase
         .from('student_accounts')
         .update({
-            passkey_credential_id: params.credentialId,
-            passkey_public_key: params.publicKeyPem,
-            passkey_algorithm: params.algorithm,
-            passkey_counter: params.counter,
-            passkey_registered_at: new Date().toISOString(),
+            face_descriptor: descriptor,
+            face_registered_at: new Date().toISOString(),
         })
-        .eq('student_id', normalizeStudentId(params.studentId))
+        .eq('student_id', normalizeStudentId(studentId))
         .select()
         .single();
 
@@ -1101,24 +1114,12 @@ export async function saveStudentPasskey(params: {
     return data as StudentAccount;
 }
 
-export async function updateStudentPasskeyCounter(studentId: string, counter: number): Promise<void> {
-    const { error } = await supabase
-        .from('student_accounts')
-        .update({ passkey_counter: counter })
-        .eq('student_id', normalizeStudentId(studentId));
-
-    if (error) throw error;
-}
-
-export async function clearStudentPasskey(studentId: string): Promise<void> {
+export async function clearStudentFaceDescriptor(studentId: string): Promise<void> {
     const { error } = await supabase
         .from('student_accounts')
         .update({
-            passkey_credential_id: null,
-            passkey_public_key: null,
-            passkey_algorithm: -7,
-            passkey_counter: 0,
-            passkey_registered_at: null,
+            face_descriptor: null,
+            face_registered_at: null,
         })
         .eq('student_id', normalizeStudentId(studentId));
 
