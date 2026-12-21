@@ -97,7 +97,7 @@ export default function HomePage() {
                             <span className="capability-icon"><QrCode size={18} /></span>
                             <div>
                                 <h3>In-portal camera scanner</h3>
-                                <p>Supports front/rear camera switching, flashlight toggle on supported devices, and manual token fallback.</p>
+                                <p>Supports front/rear camera switching and flashlight toggle on supported devices.</p>
                             </div>
                         </div>
                         <div className="capability-row">

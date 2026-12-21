@@ -106,12 +106,10 @@ function AttendContent() {
         setError('');
         setSubmitting(true);
         try {
-            const API_URL = process.env.NEXT_PUBLIC_SECURE_API_URL || 'http://localhost:5000';
-            const markRes = await fetch(`${API_URL}/api/v1/attendance/mark`, {
+            const markRes = await fetch('/api/student/attendance/mark', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    Authorization: `Bearer ${backendAuthToken}`,
                 },
                 body: JSON.stringify({
                     sessionId,
@@ -129,7 +127,7 @@ function AttendContent() {
             setMatchConfidence(confidence ?? null);
             setSuccess(true);
         } catch (err) {
-            setError(err instanceof Error ? err.message : 'Facial verification failed.');
+            setError(err instanceof Error ? err.message : 'Network error while verifying attendance.');
         } finally {
             setSubmitting(false);
         }

@@ -20,6 +20,9 @@ import {
     QR_TOKEN_TTL_SECONDS,
     createQrToken,
     createStudentBackendAuthToken,
+    hashDeviceId,
+    verifyBiometricProofToken,
+    verifyQrToken,
 } from '../src/lib/qrSecurity';
 import { checkRateLimit } from '../src/lib/rateLimit';
 import {
@@ -259,6 +262,12 @@ test('Auth JWT roles, password hashing, and cross-secret QR verification work en
     assert.equal(QR_ROTATE_INTERVAL_SECONDS, 30);
     assert.equal(QR_TOKEN_TTL_SECONDS, 35);
     assert.equal(backendQr.QR_TOKEN_TTL_SECONDS, 35);
+
+    // Built-in Next.js QR + face proof + device hash verification matches Express backend
+    const nextQrCheck = verifyQrToken(qrToken, 'sess-123');
+    assert.equal(nextQrCheck.valid, true);
+    assert.equal(verifyQrToken(qrToken, 'sess-999').valid, false);
+    assert.equal(hashDeviceId('device-12345').length, 64);
 });
 
 test('Student attendance computation respects targeted class/division and closed sessions', () => {
@@ -377,8 +386,10 @@ test('Deep-learning 128-D face descriptor validation, strict thresholds, cosine 
     const proofCheck = backendQr.verifyBiometricProofToken(faceProof, 'STU2026001', 'sess-face-1');
     assert.equal(proofCheck.valid, true);
     assert.ok(proofCheck.jti);
+    assert.equal(verifyBiometricProofToken(faceProof, 'STU2026001', 'sess-face-1').valid, true);
 
     // Wrong student or wrong session rejected
     assert.equal(backendQr.verifyBiometricProofToken(faceProof, 'STU2026002', 'sess-face-1').valid, false);
+    assert.equal(verifyBiometricProofToken(faceProof, 'STU2026002', 'sess-face-1').valid, false);
     assert.equal(backendQr.verifyBiometricProofToken(faceProof, 'STU2026001', 'sess-other').valid, false);
 });

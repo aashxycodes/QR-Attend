@@ -574,6 +574,74 @@ export async function upsertAttendanceStatusByAdmin(
     return insertRes.data as Attendee;
 }
 
+export async function markQrAttendanceInDb(input: {
+    id: string;
+    sessionId: string;
+    studentId: string;
+    studentName: string;
+    subject: string;
+    deviceHash: string;
+    ipAddress: string;
+}): Promise<{ conflict: 'student' | 'device' } | { attendee: Attendee }> {
+    const normalizedId = input.studentId.trim().toUpperCase();
+
+    const { data: existingStudent } = await supabase
+        .from('attendees')
+        .select('id')
+        .eq('session_id', input.sessionId)
+        .ilike('student_id', normalizedId)
+        .maybeSingle();
+
+    if (existingStudent) {
+        return { conflict: 'student' };
+    }
+
+    const { data: existingDevice, error: devLookupError } = await supabase
+        .from('attendees')
+        .select('id')
+        .eq('session_id', input.sessionId)
+        .eq('device_hash', input.deviceHash)
+        .maybeSingle();
+
+    if (!devLookupError && existingDevice) {
+        return { conflict: 'device' };
+    }
+
+    let insertRes = await supabase
+        .from('attendees')
+        .insert([{
+            id: input.id,
+            session_id: input.sessionId,
+            student_id: normalizedId,
+            student_name: input.studentName,
+            status: 'present',
+            subject: input.subject,
+            device_hash: input.deviceHash,
+            ip_address: input.ipAddress,
+        }])
+        .select()
+        .single();
+
+    if (insertRes.error && isMissingColumnError(insertRes.error)) {
+        insertRes = await supabase
+            .from('attendees')
+            .insert([{
+                id: input.id,
+                session_id: input.sessionId,
+                student_id: normalizedId,
+                student_name: input.studentName,
+            }])
+            .select()
+            .single();
+    }
+
+    if (insertRes.error) {
+        throw insertRes.error;
+    }
+
+    return { attendee: insertRes.data as Attendee };
+}
+
 // --- Analytics helpers ---
 export async function getTotalSessions(creatorId: string): Promise<number> {
     const { count, error } = await supabase

@@ -88,7 +88,6 @@ export default function StudentScanPage() {
     const [torchSupported, setTorchSupported] = useState(false);
     const [cameraError, setCameraError] = useState('');
 
-    const [manualInput, setManualInput] = useState('');
     const [submitting, setSubmitting] = useState(false);
     const [faceModalMode, setFaceModalMode] = useState<'register' | 'verify' | null>(null);
     const [pendingScan, setPendingScan] = useState<{ sessionId: string; qrToken: string } | null>(null);
@@ -169,24 +168,12 @@ export default function StudentScanPage() {
         if (!pendingScan) return;
         setSubmitting(true);
         try {
-            const API_URL = process.env.NEXT_PUBLIC_SECURE_API_URL || 'http://localhost:5000';
             const deviceId = getOrCreateDeviceId();
 
-            const authRes = await fetch('/api/student/auth/me', { cache: 'no-store' });
-            const authJson = await authRes.json().catch(() => ({}));
-            const liveToken = authJson.backendAuthToken || backendAuthToken;
-
-            if (!liveToken) {
-                showToast('error', 'Your student session expired. Please sign in again.');
-                router.push('/student/login');
-                return;
-            }
-
-            const res = await fetch(`${API_URL}/api/v1/attendance/mark`, {
+            const res = await fetch('/api/student/attendance/mark', {
                 method: 'POST',
                 headers: {
                     'Content-Type': 'application/json',
-                    Authorization: `Bearer ${liveToken}`,
                 },
                 body: JSON.stringify({
                     sessionId: pendingScan.sessionId,
@@ -198,6 +185,11 @@ export default function StudentScanPage() {
 
             const data = await res.json().catch(() => ({}));
             if (!res.ok) {
+                if (res.status === 401) {
+                    showToast('error', 'Your student session expired. Please sign in again.');
+                    router.push('/student/login');
+                    return;
+                }
                 showToast('error', data.message || data.error || 'Could not mark attendance.');
                 return;
             }
@@ -211,11 +203,11 @@ export default function StudentScanPage() {
             });
             showToast('success', data.message || 'Attendance marked as Present!');
         } catch {
-            showToast('error', 'Network error while verifying QR attendance.');
+            showToast('error', 'Unable to reach attendance server. Check your connection and try again.');
         } finally {
             setSubmitting(false);
         }
-    }, [pendingScan, backendAuthToken, router]);
+    }, [pendingScan, router]);
 
     const startCameraAt = useCallback(async (cameraIdOrFacing: string | { facingMode: string }) => {
         setCameraError('');
@@ -248,7 +240,7 @@ export default function StudentScanPage() {
             }
         } catch (err) {
             console.error('Camera start error:', err);
-            setCameraError('Camera permission denied or unavailable. Use the manual QR code entry below.');
+            setCameraError('Camera permission denied or unavailable. Allow camera permissions in your browser settings.');
             setScanning(false);
         }
     }, [stopScanner, submitQrScan]);
@@ -268,7 +260,7 @@ export default function StudentScanPage() {
                 await startCameraAt({ facingMode: 'environment' });
             }
         } catch {
-            setCameraError('Unable to access camera. Check browser permissions or use manual QR entry.');
+            setCameraError('Unable to access camera. Please allow camera access in browser settings.');
         }
     };
 
@@ -302,11 +294,6 @@ export default function StudentScanPage() {
             stopScanner();
         };
     }, [stopScanner]);
-
-    const handleManualSubmit = async (e: React.FormEvent) => {
-        e.preventDefault();
-        await submitQrScan(manualInput);
-    };
 
     const handleOpenFaceRegistration = async () => {
         await stopScanner();
@@ -447,30 +434,6 @@ export default function StudentScanPage() {
                                 </p>
                             </div>
                         )}
-                    </div>
-
-                    {/* Manual Fallback */}
-                    <div style={{ marginTop: 24, paddingTop: 20, borderTop: '1px solid var(--border-secondary)' }}>
-                        <h3 style={{ fontSize: '0.92rem', fontWeight: 600, marginBottom: 8 }}>
-                            Manual QR Link / Token Entry
-                        </h3>
-                        <p style={{ fontSize: '0.8125rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-                            If your camera is unavailable, paste the scanned QR link or token from your device.
-                        </p>
-                        <form onSubmit={handleManualSubmit} style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-                            <input
-                                type="text"
-                                className="input"
-                                style={{ flex: 1, minWidth: 220, fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
-                                placeholder="Paste scanned QR link or token..."
-                                value={manualInput}
-                                onChange={(e) => setManualInput(e.target.value)}
-                                required
-                            />
-                            <button type="submit" className="btn btn-primary" disabled={submitting}>
-                                {submitting ? 'Verifying...' : 'Verify & Mark Present'}
-                            </button>
-                        </form>
                     </div>
                 </div>
             )}

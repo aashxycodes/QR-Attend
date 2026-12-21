@@ -32,6 +32,90 @@ function signPayload(payloadObj: Record<string, unknown>): string {
     return `${payloadB64}.${signature}`;
 }
 
+function verifySignedToken(token: string): Record<string, unknown> | null {
+    if (!token || typeof token !== 'string') return null;
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+
+    const [payloadB64, providedSig] = parts;
+    if (!payloadB64 || !providedSig) return null;
+
+    const secret = getSigningSecret();
+    const expectedSig = crypto
+        .createHmac('sha256', secret)
+        .update(payloadB64)
+        .digest('base64url');
+
+    const providedBuf = Buffer.from(providedSig, 'utf8');
+    const expectedBuf = Buffer.from(expectedSig, 'utf8');
+    if (providedBuf.length !== expectedBuf.length) return null;
+    if (!crypto.timingSafeEqual(providedBuf, expectedBuf)) return null;
+
+    try {
+        return JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as Record<string, unknown>;
+    } catch {
+        return null;
+    }
+}
+
+export function verifyQrToken(
+    token: string,
+    expectedSessionId?: string
+): { valid: true; payload: { sid: string; exp: number; jti: string } } | { valid: false; reason: string } {
+    const payload = verifySignedToken(token);
+    if (!payload || payload.typ !== 'qr' || typeof payload.sid !== 'string') {
+        return { valid: false, reason: 'Invalid QR token.' };
+    }
+    if (expectedSessionId && payload.sid !== expectedSessionId) {
+        return { valid: false, reason: 'QR token does not match this session.' };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp !== 'number' || now > payload.exp) {
+        return { valid: false, reason: 'QR code expired. Please scan the live QR code on screen.' };
+    }
+    return {
+        valid: true,
+        payload: {
+            sid: payload.sid,
+            exp: payload.exp,
+            jti: typeof payload.jti === 'string' ? payload.jti : '',
+        },
+    };
+}
+
+export function verifyBiometricProofToken(
+    token: string,
+    expectedStudentId: string,
+    expectedSessionId: string
+): { valid: true; jti: string; exp: number } | { valid: false; reason: string } {
+    const payload = verifySignedToken(token);
+    if (!payload || (payload.typ !== 'face_proof' && payload.typ !== 'biometric_proof')) {
+        return { valid: false, reason: 'Invalid facial verification proof.' };
+    }
+    if (String(payload.studentId || '').trim().toUpperCase() !== expectedStudentId.trim().toUpperCase()) {
+        return { valid: false, reason: 'Facial proof belongs to a different student.' };
+    }
+    if (String(payload.sessionId || '').trim() !== expectedSessionId.trim()) {
+        return { valid: false, reason: 'Facial proof does not match this attendance session.' };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp !== 'number' || now > payload.exp) {
+        return { valid: false, reason: 'Facial verification expired. Please scan again.' };
+    }
+    if (!payload.jti) {
+        return { valid: false, reason: 'Malformed facial proof.' };
+    }
+    return {
+        valid: true,
+        jti: String(payload.jti),
+        exp: payload.exp,
+    };
+}
+
+export function hashDeviceId(deviceId: string): string {
+    return crypto.createHash('sha256').update(String(deviceId)).digest('hex');
+}
+
 export function createQrToken(sessionId: string): { token: string; expiresInSeconds: number } {
     const now = Math.floor(Date.now() / 1000);
     const payload = {
