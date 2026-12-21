@@ -20,7 +20,8 @@
       "package": "com.attendx.student",
       "versionCode": 1,
       "permissions": [
-        "android.permission.CAMERA"
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -31,6 +32,12 @@
           "cameraPermission": "Allow AttendX Student to access your camera for QR attendance."
         }
       ]
-    ]
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "128f5ced-a5f6-4b0a-8d8c-e8623bd4ede8"
+      }
+    },
+    "owner": "aashxy"
   }
 }
