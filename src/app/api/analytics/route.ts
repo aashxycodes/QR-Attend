@@ -1,17 +1,13 @@
 import { NextResponse } from 'next/server';
 import { getAuthAdmin } from '@/lib/auth';
-import { getTotalSessions, getTotalAttendees, getSessionsWithCounts, getDailyAttendanceTrend } from '@/lib/db';
+import { getCreatorAnalyticsBundle } from '@/lib/db';
 
 export async function GET() {
     const user = await getAuthAdmin();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const [totalSessions, totalAttendees, sessions, dailyTrend] = await Promise.all([
-        getTotalSessions(user.userId),
-        getTotalAttendees(user.userId),
-        getSessionsWithCounts(user.userId),
-        getDailyAttendanceTrend(user.userId)
-    ]);
+    const { totalSessions, totalAttendees, sessions, dailyTrend } =
+        await getCreatorAnalyticsBundle(user.userId);
 
     const activeSessions = sessions.filter(s => s.status === 'active').length;
     const avgAttendance = totalSessions > 0 ? Math.round(totalAttendees / totalSessions) : 0;

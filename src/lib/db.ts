@@ -601,14 +601,78 @@ export async function getTotalAttendees(creatorId: string): Promise<number> {
 
 export async function getSessionsWithCounts(creatorId: string): Promise<(Session & { attendee_count: number })[]> {
     const sessions = await getSessionsByCreator(creatorId);
-    const sessionsWithCounts = [];
+    if (sessions.length === 0) return [];
 
-    for (const session of sessions) {
-        const count = await getAttendeeCount(session.id);
-        sessionsWithCounts.push({ ...session, attendee_count: count });
+    const sessionIds = sessions.map((s) => s.id);
+    const { data, error } = await supabase
+        .from('attendees')
+        .select('session_id')
+        .in('session_id', sessionIds);
+
+    const countMap = new Map<string, number>();
+    if (!error && data) {
+        for (const row of data as Array<{ session_id: string }>) {
+            countMap.set(row.session_id, (countMap.get(row.session_id) || 0) + 1);
+        }
     }
 
-    return sessionsWithCounts;
+    return sessions.map((session) => ({
+        ...session,
+        attendee_count: countMap.get(session.id) || 0,
+    }));
+}
+
+export async function getCreatorAnalyticsBundle(creatorId: string): Promise<{
+    totalSessions: number;
+    totalAttendees: number;
+    sessions: (Session & { attendee_count: number })[];
+    dailyTrend: { date: string; count: number }[];
+}> {
+    const sessions = await getSessionsByCreator(creatorId);
+    if (sessions.length === 0) {
+        return {
+            totalSessions: 0,
+            totalAttendees: 0,
+            sessions: [],
+            dailyTrend: [],
+        };
+    }
+
+    const sessionIds = sessions.map((s) => s.id);
+    const { data: attendees, error } = await supabase
+        .from('attendees')
+        .select('session_id, marked_at')
+        .in('session_id', sessionIds)
+        .order('marked_at', { ascending: false });
+
+    const countMap = new Map<string, number>();
+    const trendMap: Record<string, number> = {};
+    let totalAttendees = 0;
+
+    if (!error && attendees) {
+        totalAttendees = attendees.length;
+        for (const row of attendees as Array<{ session_id: string; marked_at: string }>) {
+            countMap.set(row.session_id, (countMap.get(row.session_id) || 0) + 1);
+            const dateStr = new Date(row.marked_at).toISOString().split('T')[0];
+            trendMap[dateStr] = (trendMap[dateStr] || 0) + 1;
+        }
+    }
+
+    const sessionsWithCounts = sessions.map((session) => ({
+        ...session,
+        attendee_count: countMap.get(session.id) || 0,
+    }));
+
+    const dailyTrend = Object.entries(trendMap)
+        .map(([date, count]) => ({ date, count }))
+        .slice(0, 14);
+
+    return {
+        totalSessions: sessions.length,
+        totalAttendees,
+        sessions: sessionsWithCounts,
+        dailyTrend,
+    };
 }
 
 export async function getDailyAttendanceTrend(creatorId: string): Promise<{ date: string; count: number }[]> {

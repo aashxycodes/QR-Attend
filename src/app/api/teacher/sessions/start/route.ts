@@ -4,7 +4,6 @@ import { getAuthTeacher } from '@/lib/auth';
 import {
     createSession,
     findLectureSessionForDate,
-    getUserById,
     listTimetableEntries,
     listTimetableOverrides,
 } from '@/lib/db';
@@ -13,11 +12,6 @@ import { resolveScheduleForDate } from '@/lib/timetable';
 export async function POST(request: NextRequest) {
     const auth = await getAuthTeacher();
     if (!auth) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const teacherUser = await getUserById(auth.userId);
-    if (!teacherUser || !teacherUser.teacher_id || teacherUser.is_active === false) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

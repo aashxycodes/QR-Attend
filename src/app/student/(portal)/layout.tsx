@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, createContext, useContext } from 'react';
+import React, { useState, useEffect, useCallback, useRef, createContext, useContext } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import {
@@ -62,6 +62,8 @@ const NAV_ITEMS = [
 
 export default function StudentPortalLayout({ children }: { children: React.ReactNode }) {
     const pathname = usePathname();
+    const pathnameRef = useRef(pathname);
+    pathnameRef.current = pathname;
     const router = useRouter();
     const { theme, toggleTheme } = useTheme();
 
@@ -77,7 +79,7 @@ export default function StudentPortalLayout({ children }: { children: React.Reac
         try {
             const res = await fetch('/api/student/auth/me', { cache: 'no-store' });
             if (!res.ok) {
-                router.replace(`/student/login?redirect=${encodeURIComponent(pathname || '/student/dashboard')}`);
+                router.replace(`/student/login?redirect=${encodeURIComponent(pathnameRef.current || '/student/dashboard')}`);
                 return;
             }
             const data = await res.json();
@@ -92,7 +94,7 @@ export default function StudentPortalLayout({ children }: { children: React.Reac
         } finally {
             setLoading(false);
         }
-    }, [router, pathname]);
+    }, [router]);
 
     useEffect(() => {
         refreshStudent();

@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
 import { getAuthTeacher } from '@/lib/auth';
 import {
-    getUserById,
     getValidClassDivisionSet,
     listTimetableEntries,
     saveTimetableEntries,
@@ -12,11 +11,6 @@ import { validateTimetableCsv } from '@/lib/timetable';
 export async function POST(request: NextRequest) {
     const auth = await getAuthTeacher();
     if (!auth) {
-        return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-
-    const teacherUser = await getUserById(auth.userId);
-    if (!teacherUser || !teacherUser.teacher_id || teacherUser.is_active === false) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 

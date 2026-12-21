@@ -16,6 +16,7 @@ import {
 } from '@/app/components/Icons';
 import { useStudentPortal } from '../layout';
 import FaceBiometricModal from '@/app/components/FaceBiometricModal';
+import { ensureFaceModelsLoaded } from '@/lib/faceClient';
 
 interface CameraDevice {
     id: string;
@@ -294,6 +295,7 @@ export default function StudentScanPage() {
     };
 
     useEffect(() => {
+        ensureFaceModelsLoaded().catch(() => {});
         return () => {
             stopScanner();
         };

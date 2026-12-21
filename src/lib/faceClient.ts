@@ -18,7 +18,7 @@ export async function ensureFaceModelsLoaded(): Promise<typeof FaceApiType> {
         modelsLoadedPromise = (async () => {
             await Promise.all([
                 faceapi.nets.tinyFaceDetector.loadFromUri('/models'),
-                faceapi.nets.faceLandmark68Net.loadFromUri('/models'),
+                faceapi.nets.faceLandmark68TinyNet.loadFromUri('/models'),
                 faceapi.nets.faceRecognitionNet.loadFromUri('/models'),
             ]);
         })();
@@ -50,26 +50,31 @@ export type FrameAnalysisResult =
     | { status: 'too_small' }
     | {
         status: 'ok';
-        descriptor: number[];
+        descriptor: number[] | null;
         ear: number;
         noseYawRatio: number;
         centerX: number;
         centerY: number;
     };
 
-export async function analyzeFaceFrame(videoEl: HTMLVideoElement): Promise<FrameAnalysisResult> {
+export async function analyzeFaceFrame(
+    videoEl: HTMLVideoElement,
+    includeDescriptor = true
+): Promise<FrameAnalysisResult> {
     if (!videoEl || videoEl.readyState < 2 || videoEl.videoWidth === 0) {
         return { status: 'no_face' };
     }
 
     const faceapi = await ensureFaceModelsLoaded();
-    const detections = await faceapi
-        .detectAllFaces(
-            videoEl,
-            new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 })
-        )
-        .withFaceLandmarks()
-        .withFaceDescriptors();
+    const detectorOpts = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+
+    const baseTask = faceapi
+        .detectAllFaces(videoEl, detectorOpts)
+        .withFaceLandmarks(true);
+
+    const detections = includeDescriptor
+        ? await baseTask.withFaceDescriptors()
+        : await baseTask;
 
     if (detections.length === 0) {
         return { status: 'no_face' };
@@ -96,9 +101,14 @@ export async function analyzeFaceFrame(videoEl: HTMLVideoElement): Promise<Frame
     const jawWidth = Math.max(1, jawRight.x - jawLeft.x);
     const noseYawRatio = (noseTip.x - jawLeft.x) / jawWidth;
 
+    const descriptor =
+        includeDescriptor && 'descriptor' in det
+            ? Array.from((det as { descriptor: Float32Array }).descriptor)
+            : null;
+
     return {
         status: 'ok',
-        descriptor: Array.from(det.descriptor),
+        descriptor,
         ear,
         noseYawRatio,
         centerX: box.x + box.width / 2,

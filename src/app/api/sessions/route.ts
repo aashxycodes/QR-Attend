@@ -20,7 +20,11 @@ export async function GET() {
         }
     }
 
-    return NextResponse.json({ sessions: sessionsWithCounts, filterOptions });
+    return NextResponse.json({
+        user: { userId: user.userId, email: user.email, name: user.name },
+        sessions: sessionsWithCounts,
+        filterOptions,
+    });
 }
 
 export async function POST(request: NextRequest) {

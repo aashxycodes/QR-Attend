@@ -72,20 +72,20 @@ export default function FaceBiometricModal({
 
         (async () => {
             try {
-                await ensureFaceModelsLoaded();
-                if (cancelled) return;
+                setStageText('Starting front camera & loading AI models...');
+                setSubText('Allow camera access while neural weights initialize.');
 
-                setStageText('Starting front camera...');
-                setSubText('Allow camera access for live facial verification.');
-
-                const stream = await navigator.mediaDevices.getUserMedia({
-                    video: {
-                        facingMode: 'user',
-                        width: { ideal: 640 },
-                        height: { ideal: 480 },
-                    },
-                    audio: false,
-                });
+                const [stream] = await Promise.all([
+                    navigator.mediaDevices.getUserMedia({
+                        video: {
+                            facingMode: 'user',
+                            width: { ideal: 640 },
+                            height: { ideal: 480 },
+                        },
+                        audio: false,
+                    }),
+                    ensureFaceModelsLoaded(),
+                ]);
 
                 if (cancelled) {
                     stream.getTracks().forEach((t) => t.stop());
@@ -105,7 +105,8 @@ export default function FaceBiometricModal({
                     if (cancelled || submittingRef.current || !videoRef.current) return;
 
                     try {
-                        const analysis = await analyzeFaceFrame(videoRef.current);
+                        // Only run heavy ResNet-34 descriptor extraction after liveness passes
+                        const analysis = await analyzeFaceFrame(videoRef.current, livenessConfirmed);
                         if (cancelled || submittingRef.current) return;
 
                         if (analysis.status === 'no_face') {
@@ -141,13 +142,15 @@ export default function FaceBiometricModal({
                             if (blinked || turnedHead || movedSlightly) {
                                 livenessConfirmed = true;
                                 setLivenessReady(true);
+                                setStageText('Liveness confirmed — extracting face ID...');
                             } else {
                                 setStageText('Confirming live face...');
                                 setSubText('Please blink once or slightly turn your head.');
-                                return;
                             }
+                            return;
                         }
 
+                        if (!analysis.descriptor) return;
                         descriptorsCollected.push(analysis.descriptor);
                         const requiredSamples = mode === 'register' ? 3 : 2;
                         setSampleProgress(Math.min(100, Math.round((descriptorsCollected.length / requiredSamples) * 100)));

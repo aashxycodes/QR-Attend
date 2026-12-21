@@ -71,19 +71,15 @@ export default function DashboardPage() {
 
     const fetchData = useCallback(async () => {
         try {
-            const [userRes, sessionsRes] = await Promise.all([
-                fetch('/api/auth/me'),
-                fetch('/api/sessions'),
-            ]);
+            const sessionsRes = await fetch('/api/sessions');
 
-            if (!userRes.ok) {
+            if (!sessionsRes.ok) {
                 router.push('/login');
                 return;
             }
 
-            const userData = await userRes.json();
             const sessionsData = await sessionsRes.json();
-            setUser(userData.user);
+            if (sessionsData.user) setUser(sessionsData.user);
             setSessions(sessionsData.sessions || []);
             if (sessionsData.filterOptions) {
                 setFilterOptions(sessionsData.filterOptions);
