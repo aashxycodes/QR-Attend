@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
 
         if (!descriptor) {
             return NextResponse.json(
-                { error: 'Valid 128-dimensional deep-learning face descriptor is required.' },
+                { error: 'Valid face Verifier is required.' },
                 { status: 400 }
             );
         }
@@ -70,7 +70,7 @@ export async function POST(request: NextRequest) {
         await saveStudentFaceDescriptor(auth.studentId, descriptor);
         return NextResponse.json(
             {
-                message: 'Face ID registered successfully using 128-D neural facial encoding.',
+                message: 'Face ID registered successfully.',
                 hasFaceId: true,
             },
             { status: 201 }
