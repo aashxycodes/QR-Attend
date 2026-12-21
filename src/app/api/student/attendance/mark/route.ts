@@ -20,9 +20,9 @@ const sessionDeviceRegistry = new Map<string, Set<string>>();
 
 function pruneExpiredBioTokens() {
     const now = Math.floor(Date.now() / 1000);
-    for (const [jti, exp] of usedBioTokens.entries()) {
+    usedBioTokens.forEach((exp, jti) => {
         if (now > exp) usedBioTokens.delete(jti);
-    }
+    });
 }
 
 function getSessionDeviceSet(sessionId: string): Set<string> {
