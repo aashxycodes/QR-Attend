@@ -4,16 +4,8 @@ const attendanceController = require('../controllers/attendanceController');
 const {
     attendanceRateLimiter,
     requireAuthenticatedStudent,
-    validateChallengeData,
     validateAttendanceData,
 } = require('../middleware/security');
-
-router.post('/challenge',
-    attendanceRateLimiter,
-    requireAuthenticatedStudent,
-    validateChallengeData,
-    attendanceController.createChallenge
-);
 
 router.post('/mark',
     attendanceRateLimiter,

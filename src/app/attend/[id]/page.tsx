@@ -274,6 +274,7 @@ function AttendContent() {
                 mode={faceModalMode || 'verify'}
                 sessionId={sessionId}
                 studentName={studentInfo?.fullName}
+                studentId={studentInfo?.studentId}
                 onClose={() => setFaceModalMode(null)}
                 onSuccess={async (res) => {
                     const currentMode = faceModalMode;

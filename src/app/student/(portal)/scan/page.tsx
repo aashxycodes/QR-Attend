@@ -148,8 +148,10 @@ export default function StudentScanPage() {
             await stopScanner();
 
             if (!authJson.student?.hasFaceId) {
-                showToast('error', 'Please register your Face ID first before marking attendance.');
-                setFaceModalMode('register');
+                showToast(
+                    'error',
+                    `Face ID is not enrolled for ${authJson.student?.studentId || 'this student'}. Register your Face ID first.`
+                );
                 return;
             }
 
@@ -478,6 +480,7 @@ export default function StudentScanPage() {
                 mode={faceModalMode || 'verify'}
                 sessionId={pendingScan?.sessionId}
                 studentName={student?.fullName}
+                studentId={student?.studentId}
                 onClose={() => {
                     setFaceModalMode(null);
                     setPendingScan(null);

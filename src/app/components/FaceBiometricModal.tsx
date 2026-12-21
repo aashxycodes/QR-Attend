@@ -2,13 +2,14 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Camera, CircleCheck, AlertTriangle, X, Sparkles } from './Icons';
-import { analyzeFaceFrame, averageDescriptors, ensureFaceModelsLoaded } from '@/lib/faceClient';
+import { analyzeFaceFrame, areDescriptorsConsistent, averageDescriptors, ensureFaceModelsLoaded } from '@/lib/faceClient';
 
 interface FaceBiometricModalProps {
     isOpen: boolean;
     mode: 'register' | 'verify';
     sessionId?: string;
     studentName?: string;
+    studentId?: string;
     onClose: () => void;
     onSuccess: (result: {
         biometricProofToken?: string;
@@ -22,6 +23,7 @@ export default function FaceBiometricModal({
     mode,
     sessionId,
     studentName,
+    studentId,
     onClose,
     onSuccess,
 }: FaceBiometricModalProps) {
@@ -36,6 +38,9 @@ export default function FaceBiometricModal({
     const [sampleProgress, setSampleProgress] = useState(0);
     const [error, setError] = useState('');
     const [cameraReady, setCameraReady] = useState(false);
+    const [scanCycle, setScanCycle] = useState(0);
+    const captureArmedRef = useRef(mode === 'verify');
+    const [captureArmed, setCaptureArmed] = useState(mode === 'verify');
 
     const stopMedia = useCallback(() => {
         if (timerRef.current) {
@@ -57,6 +62,9 @@ export default function FaceBiometricModal({
 
         let cancelled = false;
         submittingRef.current = false;
+        const autoArm = mode === 'verify';
+        captureArmedRef.current = autoArm;
+        setCaptureArmed(autoArm);
         setError('');
         setLivenessReady(false);
         setSampleProgress(0);
@@ -65,7 +73,6 @@ export default function FaceBiometricModal({
 
         const descriptorsCollected: number[][] = [];
         let baselineYaw: number | null = null;
-        let baselineCenter: { x: number; y: number } | null = null;
         let minEar = 1;
         let maxEar = 0;
         let livenessConfirmed = false;
@@ -98,11 +105,16 @@ export default function FaceBiometricModal({
                     await videoRef.current.play().catch(() => {});
                 }
                 setCameraReady(true);
-                setStageText('Look directly at the camera');
-                setSubText('Blink naturally or slightly turn your head to confirm liveness.');
+                if (!captureArmedRef.current) {
+                    setStageText('Ready for permanent Face ID enrollment');
+                    setSubText('Ensure ONLY your face is visible in the oval, then click Start Enrollment.');
+                } else {
+                    setStageText('Look directly at the camera');
+                    setSubText('Blink naturally or slightly turn your head to confirm a live face.');
+                }
 
                 timerRef.current = setInterval(async () => {
-                    if (cancelled || submittingRef.current || !videoRef.current) return;
+                    if (cancelled || submittingRef.current || !captureArmedRef.current || !videoRef.current) return;
 
                     try {
                         // Only run heavy ResNet-34 descriptor extraction after liveness passes
@@ -111,7 +123,7 @@ export default function FaceBiometricModal({
 
                         if (analysis.status === 'no_face') {
                             setStageText('No face detected');
-                            setSubText('Center your face in good lighting.');
+                            setSubText('Center your face clearly in good lighting.');
                             return;
                         }
                         if (analysis.status === 'multiple_faces') {
@@ -126,20 +138,15 @@ export default function FaceBiometricModal({
                         }
 
                         if (baselineYaw === null) baselineYaw = analysis.noseYawRatio;
-                        if (baselineCenter === null) {
-                            baselineCenter = { x: analysis.centerX, y: analysis.centerY };
-                        }
 
                         minEar = Math.min(minEar, analysis.ear);
                         maxEar = Math.max(maxEar, analysis.ear);
 
-                        const blinked = maxEar - minEar >= 0.045;
-                        const turnedHead = Math.abs(analysis.noseYawRatio - baselineYaw) >= 0.055;
-                        const movedSlightly =
-                            Math.hypot(analysis.centerX - baselineCenter.x, analysis.centerY - baselineCenter.y) >= 14;
+                        const blinked = maxEar - minEar >= 0.05;
+                        const turnedHead = Math.abs(analysis.noseYawRatio - baselineYaw) >= 0.07;
 
                         if (!livenessConfirmed) {
-                            if (blinked || turnedHead || movedSlightly) {
+                            if (blinked || turnedHead) {
                                 livenessConfirmed = true;
                                 setLivenessReady(true);
                                 setStageText('Liveness confirmed — extracting face ID...');
@@ -152,15 +159,23 @@ export default function FaceBiometricModal({
 
                         if (!analysis.descriptor) return;
                         descriptorsCollected.push(analysis.descriptor);
-                        const requiredSamples = mode === 'register' ? 3 : 2;
+                        const requiredSamples = mode === 'register' ? 4 : 3;
                         setSampleProgress(Math.min(100, Math.round((descriptorsCollected.length / requiredSamples) * 100)));
                         setStageText(
                             mode === 'register'
                                 ? `Capturing face encoding (${descriptorsCollected.length}/${requiredSamples})...`
-                                : 'Verifying 128-D neural facial match...'
+                                : `Verifying 128-D neural facial match (${descriptorsCollected.length}/${requiredSamples})...`
                         );
 
                         if (descriptorsCollected.length < requiredSamples) {
+                            return;
+                        }
+
+                        if (!areDescriptorsConsistent(descriptorsCollected, 0.25)) {
+                            descriptorsCollected.length = 0;
+                            setSampleProgress(0);
+                            setStageText('Hold steady looking at the camera');
+                            setSubText('Movement or angle changed too much between frames. Recapturing...');
                             return;
                         }
 
@@ -179,6 +194,8 @@ export default function FaceBiometricModal({
                             const data = await res.json().catch(() => ({}));
                             if (!res.ok) {
                                 setError(data.error || 'Could not register Face ID.');
+                                captureArmedRef.current = false;
+                                setCaptureArmed(false);
                                 submittingRef.current = false;
                                 descriptorsCollected.length = 0;
                                 setSampleProgress(0);
@@ -199,6 +216,8 @@ export default function FaceBiometricModal({
                             const data = await res.json().catch(() => ({}));
                             if (!res.ok) {
                                 setError(data.error || 'Face did not match registered student.');
+                                captureArmedRef.current = false;
+                                setCaptureArmed(false);
                                 submittingRef.current = false;
                                 descriptorsCollected.length = 0;
                                 setSampleProgress(0);
@@ -229,7 +248,7 @@ export default function FaceBiometricModal({
             cancelled = true;
             stopMedia();
         };
-    }, [isOpen, mode, sessionId, stopMedia, onSuccess]);
+    }, [isOpen, mode, sessionId, scanCycle, stopMedia, onSuccess]);
 
     if (!isOpen) return null;
 
@@ -246,9 +265,13 @@ export default function FaceBiometricModal({
                     </button>
                 </div>
 
-                {studentName && (
+                {(studentName || studentId) && (
                     <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-                        Verifying identity for <strong style={{ color: 'var(--text-primary)' }}>{studentName}</strong>
+                        {mode === 'register' ? 'Enrolling permanent Face ID for ' : 'Verifying identity for '}
+                        <strong style={{ color: 'var(--text-primary)' }}>
+                            {studentName || studentId}
+                            {studentId && studentName ? ` (${studentId})` : ''}
+                        </strong>
                     </p>
                 )}
 
@@ -349,6 +372,29 @@ export default function FaceBiometricModal({
                     <button type="button" className="btn btn-secondary" onClick={onClose}>
                         Cancel
                     </button>
+                    {cameraReady && !captureArmed && !error && mode === 'register' && (
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => {
+                                captureArmedRef.current = true;
+                                setCaptureArmed(true);
+                                setStageText('Confirming live face...');
+                                setSubText('Please blink once or slightly turn your head.');
+                            }}
+                        >
+                            Start Enrollment Scan
+                        </button>
+                    )}
+                    {error && (
+                        <button
+                            type="button"
+                            className="btn btn-primary"
+                            onClick={() => setScanCycle((c) => c + 1)}
+                        >
+                            Retry Face Scan
+                        </button>
+                    )}
                 </div>
             </div>
         </div>

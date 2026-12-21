@@ -15,13 +15,20 @@ import {
     verifyPassword,
     resolveEffectiveRole,
 } from '../src/lib/authCore';
-import { createQrToken, createStudentBackendAuthToken, getProjectorPinInfo } from '../src/lib/qrSecurity';
+import {
+    QR_ROTATE_INTERVAL_SECONDS,
+    QR_TOKEN_TTL_SECONDS,
+    createQrToken,
+    createStudentBackendAuthToken,
+} from '../src/lib/qrSecurity';
 import { checkRateLimit } from '../src/lib/rateLimit';
 import {
     FACE_MATCH_THRESHOLD,
+    MIN_COSINE_SIMILARITY,
     DUPLICATE_FACE_THRESHOLD,
     validateFaceDescriptor,
     euclideanDistance,
+    cosineSimilarity,
     distanceToConfidencePercent,
     createFaceProofToken,
 } from '../src/lib/faceAuth';
@@ -210,9 +217,9 @@ test('Weekly resolution sorts chronologically and applies date-wise overrides wi
 test('Auth JWT roles, password hashing, and cross-secret QR verification work end-to-end', async () => {
     const backendQrPath = path.resolve(process.cwd(), 'secure-backend/utils/qrSecurity.js');
     const backendQr = await import(backendQrPath) as {
+        QR_TOKEN_TTL_SECONDS: number;
         verifyQrToken: (token: string, expectedSessionId?: string) => { valid: boolean; payload?: { sid: string } };
         verifyStudentAuthToken: (authHeader: string) => { valid: boolean; student?: { studentId: string; fullName: string } };
-        verifyProjectorPin: (sessionId: string, providedPin: string) => boolean;
     };
 
     const pwHash = hashPassword('SecretPass123');
@@ -248,9 +255,10 @@ test('Auth JWT roles, password hashing, and cross-secret QR verification work en
     assert.equal(stuCheck.valid, true);
     assert.equal(stuCheck.student?.studentId, 'STU2026001');
 
-    // Projector PIN matches backend verification
-    const { pin } = getProjectorPinInfo('sess-123');
-    assert.equal(backendQr.verifyProjectorPin('sess-123', pin), true);
+    // QR rotation uses 30s rotation interval and 35s backend TTL without 4-digit PIN
+    assert.equal(QR_ROTATE_INTERVAL_SECONDS, 30);
+    assert.equal(QR_TOKEN_TTL_SECONDS, 35);
+    assert.equal(backendQr.QR_TOKEN_TTL_SECONDS, 35);
 });
 
 test('Student attendance computation respects targeted class/division and closed sessions', () => {
@@ -332,9 +340,10 @@ test('Rate limiter blocks excessive requests within the time window', () => {
     assert.ok(blocked.retryAfterSeconds >= 1);
 });
 
-test('Deep-learning 128-D face descriptor validation, distance matching, and face proof token work end-to-end', async () => {
+test('Deep-learning 128-D face descriptor validation, strict thresholds, cosine check, and face proof token work end-to-end', async () => {
     const enrolled = Array.from({ length: 128 }, (_, i) => (i % 2 === 0 ? 0.12 : -0.08));
     const samePersonLive = enrolled.map((v, i) => v + (i % 3 === 0 ? 0.015 : -0.01));
+    const borderlineOtherPerson = enrolled.map((v, i) => v + (i % 2 === 0 ? 0.039 : -0.039));
     const differentPerson = enrolled.map((v) => -v);
 
     assert.ok(validateFaceDescriptor(enrolled));
@@ -342,10 +351,16 @@ test('Deep-learning 128-D face descriptor validation, distance matching, and fac
     assert.equal(validateFaceDescriptor([0.1, 0.2]), null); // reject wrong dimensions
 
     const sameDist = euclideanDistance(enrolled, samePersonLive);
+    const sameSim = cosineSimilarity(enrolled, samePersonLive);
+    const borderlineDist = euclideanDistance(enrolled, borderlineOtherPerson);
     const diffDist = euclideanDistance(enrolled, differentPerson);
+    const diffSim = cosineSimilarity(enrolled, differentPerson);
 
-    assert.ok(sameDist < FACE_MATCH_THRESHOLD);
+    assert.ok(sameDist <= FACE_MATCH_THRESHOLD);
+    assert.ok(sameSim >= MIN_COSINE_SIMILARITY);
+    assert.ok(borderlineDist > FACE_MATCH_THRESHOLD && borderlineDist < 0.50);
     assert.ok(diffDist > FACE_MATCH_THRESHOLD);
+    assert.ok(diffSim < MIN_COSINE_SIMILARITY);
     assert.ok(sameDist < DUPLICATE_FACE_THRESHOLD);
     assert.ok(distanceToConfidencePercent(sameDist) >= 85);
 

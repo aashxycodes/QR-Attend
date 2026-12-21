@@ -2,9 +2,6 @@ const supabase = require('../config/supabaseClient');
 const { v4: uuidv4 } = require('uuid');
 const {
     verifyQrToken,
-    createChallengeToken,
-    verifyChallengeToken,
-    verifyProjectorPin,
     verifyBiometricProofToken,
     hashDeviceId,
 } = require('../utils/qrSecurity');
@@ -57,71 +54,6 @@ async function fetchActiveSession(sessionId) {
     return { session: activeSession };
 }
 
-// Step 1 (optional challenge flow): Exchange live QR token for a device-bound challenge
-exports.createChallenge = async (req, res) => {
-    try {
-        const { sessionId, qrToken, deviceId } = req.body;
-
-        const qrCheck = verifyQrToken(qrToken, sessionId);
-        if (!qrCheck.valid) {
-            return res.status(403).json({
-                status: 'error',
-                message: qrCheck.reason,
-            });
-        }
-
-        const sessionResult = await fetchActiveSession(sessionId);
-        if (sessionResult.errorStatus) {
-            return res.status(sessionResult.errorStatus).json({
-                status: 'error',
-                message: sessionResult.errorMessage,
-            });
-        }
-
-        const deviceHash = hashDeviceId(deviceId);
-        if (getSessionDeviceSet(sessionId).has(deviceHash)) {
-            return res.status(409).json({
-                status: 'error',
-                message: 'Attendance has already been marked from this device for this session.',
-            });
-        }
-
-        const { data: existingDevice, error: devLookupError } = await supabase
-            .from('attendees')
-            .select('id')
-            .eq('session_id', sessionId)
-            .eq('device_hash', deviceHash)
-            .maybeSingle();
-
-        if (!devLookupError && existingDevice) {
-            getSessionDeviceSet(sessionId).add(deviceHash);
-            return res.status(409).json({
-                status: 'error',
-                message: 'Attendance has already been marked from this device for this session.',
-            });
-        }
-
-        const challenge = createChallengeToken(sessionId, deviceHash);
-        return res.status(200).json({
-            status: 'success',
-            challengeToken: challenge.challengeToken,
-            expiresInSeconds: challenge.ttlSeconds,
-        });
-    } catch (error) {
-        console.error(`[CHALLENGE ERROR] ${error.message}`);
-        if (error.code === 'MISSING_SIGNING_SECRET') {
-            return res.status(500).json({
-                status: 'error',
-                message: 'Backend QR_SIGNING_SECRET is not configured on the server.',
-            });
-        }
-        return res.status(500).json({
-            status: 'error',
-            message: 'Server error while verifying QR code.',
-        });
-    }
-};
-
 // Authenticated Student Attendance Marking (never trusts req.body.studentId)
 exports.markAttendance = async (req, res) => {
     try {
@@ -131,65 +63,23 @@ exports.markAttendance = async (req, res) => {
         const studentId = req.authStudent.studentId;
         const studentName = req.authStudent.fullName;
 
-        const { qrToken, challengeToken, biometricProofToken, pin, deviceId } = req.body;
+        const { qrToken, biometricProofToken, deviceId } = req.body;
         let resolvedSessionId = req.body.sessionId ? String(req.body.sessionId).trim() : '';
         const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection?.remoteAddress || 'unknown';
         const deviceHash = hashDeviceId(deviceId);
 
         console.log(`[ATTENDANCE ATTEMPT] IP: ${ipAddress} | AuthStudent: ${studentId}`);
 
-        // Verify either direct live QR token (from Student Portal scanner) or challengeToken + PIN
-        let consumedJti = null;
-        let consumedExp = null;
-
-        if (qrToken) {
-            const qrCheck = verifyQrToken(qrToken, resolvedSessionId || undefined);
-            if (!qrCheck.valid) {
-                return res.status(403).json({
-                    status: 'error',
-                    message: qrCheck.reason,
-                });
-            }
-            resolvedSessionId = qrCheck.payload.sid;
-            consumedJti = `qr:${qrCheck.payload.jti}`;
-            consumedExp = qrCheck.payload.exp;
-
-            // Optional PIN check if PIN was provided alongside QR token
-            if (pin && !verifyProjectorPin(resolvedSessionId, pin)) {
-                return res.status(403).json({
-                    status: 'error',
-                    message: 'Invalid or expired classroom PIN.',
-                });
-            }
-        } else {
-            if (!resolvedSessionId) {
-                return res.status(400).json({
-                    status: 'error',
-                    message: 'Session ID is required.',
-                });
-            }
-            const challengeCheck = verifyChallengeToken(challengeToken, resolvedSessionId, deviceHash);
-            if (!challengeCheck.valid) {
-                return res.status(403).json({
-                    status: 'error',
-                    message: challengeCheck.reason,
-                });
-            }
-            if (usedTokens.has(`ch:${challengeCheck.payload.jti}`)) {
-                return res.status(409).json({
-                    status: 'error',
-                    message: 'This check-in token has already been used. Please re-scan the QR code.',
-                });
-            }
-            if (!verifyProjectorPin(resolvedSessionId, pin)) {
-                return res.status(403).json({
-                    status: 'error',
-                    message: 'Invalid or expired classroom PIN. Enter the current 4-digit code shown on screen.',
-                });
-            }
-            consumedJti = `ch:${challengeCheck.payload.jti}`;
-            consumedExp = challengeCheck.payload.exp;
+        const qrCheck = verifyQrToken(qrToken, resolvedSessionId || undefined);
+        if (!qrCheck.valid) {
+            return res.status(403).json({
+                status: 'error',
+                message: qrCheck.reason,
+            });
         }
+        resolvedSessionId = qrCheck.payload.sid;
+        const consumedJti = `qr:${qrCheck.payload.jti}`;
+        const consumedExp = qrCheck.payload.exp;
 
         // Verify student exists in central registry
         const { data: registeredStudent, error: regError } = await supabase

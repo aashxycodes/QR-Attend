@@ -1,8 +1,6 @@
 const crypto = require('crypto');
 
-const QR_TOKEN_TTL_SECONDS = 30;
-const CHALLENGE_TOKEN_TTL_SECONDS = 120;
-const PIN_STEP_SECONDS = 20;
+const QR_TOKEN_TTL_SECONDS = 35;
 
 let warnedMissingSecret = false;
 
@@ -98,64 +96,6 @@ function verifyQrToken(token, expectedSessionId) {
     return { valid: true, payload };
 }
 
-function createChallengeToken(sessionId, deviceHash) {
-    const now = Math.floor(Date.now() / 1000);
-    const payload = {
-        typ: 'challenge',
-        sid: sessionId,
-        dev: deviceHash,
-        iat: now,
-        exp: now + CHALLENGE_TOKEN_TTL_SECONDS,
-        jti: crypto.randomBytes(12).toString('hex'),
-    };
-    return {
-        challengeToken: signPayload(payload),
-        expiresAt: payload.exp,
-        ttlSeconds: CHALLENGE_TOKEN_TTL_SECONDS,
-    };
-}
-
-function verifyChallengeToken(token, expectedSessionId, expectedDeviceHash) {
-    const payload = verifySignedToken(token);
-    if (!payload || payload.typ !== 'challenge') {
-        return { valid: false, reason: 'Invalid check-in challenge. Please re-scan the QR code.' };
-    }
-    if (payload.sid !== expectedSessionId || payload.dev !== expectedDeviceHash) {
-        return { valid: false, reason: 'Check-in challenge is bound to a different device or session.' };
-    }
-    const now = Math.floor(Date.now() / 1000);
-    if (typeof payload.exp !== 'number' || now > payload.exp) {
-        return { valid: false, reason: 'Check-in window expired. Please scan the QR code again.' };
-    }
-    return { valid: true, payload };
-}
-
-function computePinForStep(sessionId, step) {
-    const secret = getSigningSecret();
-    const digest = crypto
-        .createHmac('sha256', secret)
-        .update(`pin:${sessionId}:${step}`)
-        .digest();
-    const num = digest.readUInt32BE(0) % 10000;
-    return String(num).padStart(4, '0');
-}
-
-function verifyProjectorPin(sessionId, providedPin) {
-    if (typeof providedPin !== 'string') return false;
-    const normalized = providedPin.trim();
-    if (!/^\d{4}$/.test(normalized)) return false;
-
-    const currentStep = Math.floor(Date.now() / 1000 / PIN_STEP_SECONDS);
-    const validPins = [
-        computePinForStep(sessionId, currentStep),
-        computePinForStep(sessionId, currentStep - 1),
-    ];
-
-    return validPins.some((expected) =>
-        crypto.timingSafeEqual(Buffer.from(normalized, 'utf8'), Buffer.from(expected, 'utf8'))
-    );
-}
-
 function verifyBiometricProofToken(token, expectedStudentId, expectedSessionId) {
     const payload = verifySignedToken(token);
     if (!payload || (payload.typ !== 'face_proof' && payload.typ !== 'biometric_proof')) {
@@ -187,13 +127,8 @@ function hashDeviceId(deviceId) {
 
 module.exports = {
     QR_TOKEN_TTL_SECONDS,
-    CHALLENGE_TOKEN_TTL_SECONDS,
-    PIN_STEP_SECONDS,
     verifyStudentAuthToken,
     verifyQrToken,
-    createChallengeToken,
-    verifyChallengeToken,
-    verifyProjectorPin,
     verifyBiometricProofToken,
     hashDeviceId,
 };

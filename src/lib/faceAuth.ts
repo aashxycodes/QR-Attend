@@ -1,8 +1,9 @@
 import crypto from 'crypto';
 
 export const FACE_DESCRIPTOR_LENGTH = 128;
-export const FACE_MATCH_THRESHOLD = 0.50;
-export const DUPLICATE_FACE_THRESHOLD = 0.42;
+export const FACE_MATCH_THRESHOLD = 0.38;
+export const MIN_COSINE_SIMILARITY = 0.86;
+export const DUPLICATE_FACE_THRESHOLD = 0.44;
 
 function getSigningSecret(): string {
     const raw = process.env.QR_SIGNING_SECRET || process.env.JWT_SECRET;
@@ -53,6 +54,22 @@ export function euclideanDistance(a: number[], b: number[]): number {
         sum += diff * diff;
     }
     return Math.sqrt(sum);
+}
+
+export function cosineSimilarity(a: number[], b: number[]): number {
+    if (a.length !== b.length) {
+        throw new Error('Face descriptor length mismatch.');
+    }
+    let dot = 0;
+    let normA = 0;
+    let normB = 0;
+    for (let i = 0; i < a.length; i++) {
+        dot += a[i] * b[i];
+        normA += a[i] * a[i];
+        normB += b[i] * b[i];
+    }
+    const denom = Math.sqrt(normA) * Math.sqrt(normB);
+    return denom > 0 ? dot / denom : 0;
 }
 
 export function distanceToConfidencePercent(distance: number): number {

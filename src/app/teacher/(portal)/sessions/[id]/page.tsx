@@ -62,8 +62,7 @@ export default function TeacherLectureSessionPage() {
 
     const [qrDataUrl, setQrDataUrl] = useState('');
     const [qrToken, setQrToken] = useState('');
-    const [projectorPin, setProjectorPin] = useState('');
-    const [pinCountdown, setPinCountdown] = useState(0);
+    const [qrCountdown, setQrCountdown] = useState(30);
     const [copied, setCopied] = useState(false);
 
     const [showCloseConfirm, setShowCloseConfirm] = useState(false);
@@ -108,14 +107,12 @@ export default function TeacherLectureSessionPage() {
             const res = await fetch(`/api/sessions/${sessionId}/qr-token`, { cache: 'no-store' });
             if (!res.ok) {
                 setQrToken('');
-                setProjectorPin('');
                 setQrDataUrl('');
                 return;
             }
             const data = await res.json();
             setQrToken(data.token);
-            setProjectorPin(data.pin);
-            setPinCountdown(data.pinRemainingSeconds || 20);
+            setQrCountdown(data.rotateIntervalSeconds || 30);
         } catch { /* ignore transient refresh errors */ }
     }, [sessionId]);
 
@@ -126,28 +123,21 @@ export default function TeacherLectureSessionPage() {
     useEffect(() => {
         if (!session || session.status !== 'active') {
             setQrToken('');
-            setProjectorPin('');
             setQrDataUrl('');
             return;
         }
         fetchQrToken();
-        const rotateInterval = setInterval(fetchQrToken, 10000);
+        const rotateInterval = setInterval(fetchQrToken, 30000);
         return () => clearInterval(rotateInterval);
     }, [session?.status, fetchQrToken]);
 
     useEffect(() => {
         if (!session || session.status !== 'active') return;
         const tick = setInterval(() => {
-            setPinCountdown((prev) => {
-                if (prev <= 1) {
-                    fetchQrToken();
-                    return 20;
-                }
-                return prev - 1;
-            });
+            setQrCountdown((prev) => (prev > 1 ? prev - 1 : 1));
         }, 1000);
         return () => clearInterval(tick);
-    }, [session?.status, fetchQrToken]);
+    }, [session?.status]);
 
     useEffect(() => {
         if (attendLink && qrToken) {
@@ -367,36 +357,26 @@ export default function TeacherLectureSessionPage() {
                                 </div>
                             )}
 
-                            {projectorPin && (
+                            {qrToken && (
                                 <div style={{
                                     width: '100%',
-                                    marginTop: 18,
-                                    paddingTop: 14,
-                                    paddingBottom: 14,
+                                    marginTop: 16,
+                                    paddingTop: 12,
+                                    paddingBottom: 12,
                                     borderTop: '1px solid var(--border-secondary)',
                                     borderBottom: '1px solid var(--border-secondary)',
                                     display: 'flex',
                                     alignItems: 'center',
                                     justifyContent: 'space-between',
                                     gap: 12,
+                                    fontFamily: 'var(--font-mono)',
+                                    fontSize: '0.78rem',
+                                    color: 'var(--text-muted)',
                                 }}>
-                                    <div>
-                                        <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)', textTransform: 'uppercase' }}>
-                                            Classroom PIN
-                                        </div>
-                                        <div style={{
-                                            fontSize: '1.6rem',
-                                            fontWeight: 700,
-                                            fontFamily: 'var(--font-mono)',
-                                            letterSpacing: '0.2em',
-                                            color: 'var(--accent-primary)',
-                                        }}>
-                                            {projectorPin}
-                                        </div>
-                                    </div>
-                                    <div style={{ textAlign: 'right', fontFamily: 'var(--font-mono)', fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                                        Rotates in {pinCountdown}s
-                                    </div>
+                                    <span>Auto-rotating every 30s</span>
+                                    <span style={{ color: 'var(--accent-primary)', fontWeight: 600 }}>
+                                        Next refresh in {qrCountdown}s
+                                    </span>
                                 </div>
                             )}
 

@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 
-export const QR_TOKEN_TTL_SECONDS = 30;
-export const PIN_STEP_SECONDS = 20;
+export const QR_ROTATE_INTERVAL_SECONDS = 30;
+export const QR_TOKEN_TTL_SECONDS = 35;
 export const STUDENT_AUTH_TTL_SECONDS = 600;
 
 let warnedMissingSecret = false;
@@ -58,21 +58,4 @@ export function createStudentBackendAuthToken(studentId: string, fullName: strin
         jti: crypto.randomBytes(8).toString('hex'),
     };
     return signPayload(payload);
-}
-
-export function getProjectorPinInfo(sessionId: string): { pin: string; pinRemainingSeconds: number } {
-    const nowSec = Math.floor(Date.now() / 1000);
-    const step = Math.floor(nowSec / PIN_STEP_SECONDS);
-    const nextFlipSec = (step + 1) * PIN_STEP_SECONDS;
-    const pinRemainingSeconds = Math.max(1, nextFlipSec - nowSec);
-
-    const secret = getSigningSecret();
-    const digest = crypto
-        .createHmac('sha256', secret)
-        .update(`pin:${sessionId}:${step}`)
-        .digest();
-    const num = digest.readUInt32BE(0) % 10000;
-    const pin = String(num).padStart(4, '0');
-
-    return { pin, pinRemainingSeconds };
 }

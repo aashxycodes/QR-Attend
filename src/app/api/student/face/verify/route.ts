@@ -3,6 +3,8 @@ import { getAuthStudent } from '@/lib/studentAuth';
 import { getStudentAccountById } from '@/lib/db';
 import {
     FACE_MATCH_THRESHOLD,
+    MIN_COSINE_SIMILARITY,
+    cosineSimilarity,
     createFaceProofToken,
     distanceToConfidencePercent,
     euclideanDistance,
@@ -60,13 +62,15 @@ export async function POST(request: NextRequest) {
         }
 
         const distance = euclideanDistance(descriptor, storedDescriptor);
+        const similarity = cosineSimilarity(descriptor, storedDescriptor);
         const confidence = distanceToConfidencePercent(distance);
 
-        if (distance > FACE_MATCH_THRESHOLD) {
+        if (distance > FACE_MATCH_THRESHOLD || similarity < MIN_COSINE_SIMILARITY) {
             return NextResponse.json(
                 {
-                    error: `Facial verification failed (similarity ${confidence}%). Look directly at the camera in clear lighting.`,
+                    error: `Face did not match ${auth.studentId} (match ${confidence}%). Only the enrolled student can verify.`,
                     distance: Number(distance.toFixed(4)),
+                    similarity: Number(similarity.toFixed(4)),
                     confidence,
                 },
                 { status: 403 }

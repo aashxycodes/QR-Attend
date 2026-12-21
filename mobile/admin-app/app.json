@@ -1,0 +1,24 @@
+{
+  "expo": {
+    "name": "AttendX Admin",
+    "slug": "attendx-admin",
+    "version": "1.0.0",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.attendx.admin",
+      "buildNumber": "1"
+    },
+    "android": {
+      "package": "com.attendx.admin",
+      "versionCode": 1
+    },
+    "plugins": [
+      "expo-secure-store"
+    ]
+  }
+}

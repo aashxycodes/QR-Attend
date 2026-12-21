@@ -170,6 +170,7 @@ export default function StudentSettingsPage() {
                 isOpen={showFaceEnroll}
                 mode="register"
                 studentName={student?.fullName}
+                studentId={student?.studentId}
                 onClose={() => setShowFaceEnroll(false)}
                 onSuccess={async (res) => {
                     setShowFaceEnroll(false);

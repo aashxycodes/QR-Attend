@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthUser } from '@/lib/auth';
 import { getSessionById, updateSessionStatus } from '@/lib/db';
-import { createQrToken, getProjectorPinInfo } from '@/lib/qrSecurity';
+import { createQrToken, QR_ROTATE_INTERVAL_SECONDS } from '@/lib/qrSecurity';
 
 export async function GET(
     _request: NextRequest,
@@ -33,12 +33,10 @@ export async function GET(
     }
 
     const { token, expiresInSeconds } = createQrToken(session.id);
-    const { pin, pinRemainingSeconds } = getProjectorPinInfo(session.id);
 
     return NextResponse.json({
         token,
         expiresInSeconds,
-        pin,
-        pinRemainingSeconds,
+        rotateIntervalSeconds: QR_ROTATE_INTERVAL_SECONDS,
     });
 }

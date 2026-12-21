@@ -18,7 +18,7 @@ export async function ensureFaceModelsLoaded(): Promise<typeof FaceApiType> {
         modelsLoadedPromise = (async () => {
             await Promise.all([
                 faceapi.nets.tinyFaceDetector.loadFromUri('/models'),
-                faceapi.nets.faceLandmark68TinyNet.loadFromUri('/models'),
+                faceapi.nets.faceLandmark68Net.loadFromUri('/models'),
                 faceapi.nets.faceRecognitionNet.loadFromUri('/models'),
             ]);
         })();
@@ -66,11 +66,11 @@ export async function analyzeFaceFrame(
     }
 
     const faceapi = await ensureFaceModelsLoaded();
-    const detectorOpts = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.5 });
+    const detectorOpts = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.65 });
 
     const baseTask = faceapi
         .detectAllFaces(videoEl, detectorOpts)
-        .withFaceLandmarks(true);
+        .withFaceLandmarks();
 
     const detections = includeDescriptor
         ? await baseTask.withFaceDescriptors()
@@ -85,8 +85,11 @@ export async function analyzeFaceFrame(
     }
 
     const det = detections[0];
+    if (det.detection.score < 0.65) {
+        return { status: 'no_face' };
+    }
     const box = det.detection.box;
-    if (box.width < videoEl.videoWidth * 0.16) {
+    if (box.width < videoEl.videoWidth * 0.20) {
         return { status: 'too_small' };
     }
 
@@ -129,4 +132,22 @@ export function averageDescriptors(vectors: number[][]): number[] {
         avg[i] /= vectors.length;
     }
     return avg;
+}
+
+export function areDescriptorsConsistent(vectors: number[][], maxSpread = 0.26): boolean {
+    if (vectors.length < 2) return true;
+    const base = vectors[0];
+    for (let k = 1; k < vectors.length; k++) {
+        const cur = vectors[k];
+        if (cur.length !== base.length) return false;
+        let sq = 0;
+        for (let i = 0; i < base.length; i++) {
+            const d = cur[i] - base[i];
+            sq += d * d;
+        }
+        if (Math.sqrt(sq) > maxSpread) {
+            return false;
+        }
+    }
+    return true;
 }

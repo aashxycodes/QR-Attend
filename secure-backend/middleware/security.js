@@ -48,29 +48,10 @@ function requireAuthenticatedStudent(req, res, next) {
     }
 }
 
-const validateChallengeData = [
-    body('sessionId').isString().trim().notEmpty().withMessage('Valid Session ID is required'),
-    body('qrToken').isString().trim().notEmpty().withMessage('Live QR token is required'),
-    body('deviceId').isString().trim().isLength({ min: 8, max: 128 }).withMessage('Valid Device ID is required'),
-    (req, res, next) => {
-        const errors = validationResult(req);
-        if (!errors.isEmpty()) {
-            return res.status(400).json({
-                status: 'error',
-                message: 'Invalid check-in request. Please scan the live QR code again.',
-                errors: errors.array()
-            });
-        }
-        next();
-    }
-];
-
 const validateAttendanceData = [
     body('sessionId').optional().isString().trim(),
-    body('qrToken').optional().isString().trim(),
-    body('challengeToken').optional().isString().trim(),
+    body('qrToken').isString().trim().notEmpty().withMessage('A live QR token is required to mark attendance.'),
     body('biometricProofToken').optional().isString().trim(),
-    body('pin').optional().isString().trim(),
     body('deviceId').isString().trim().isLength({ min: 8, max: 128 }).withMessage('Valid Device ID is required'),
 
     (req, res, next) => {
@@ -82,12 +63,6 @@ const validateAttendanceData = [
                 errors: errors.array()
             });
         }
-        if (!req.body.qrToken && !req.body.challengeToken) {
-            return res.status(400).json({
-                status: 'error',
-                message: 'A live QR token is required to mark attendance.',
-            });
-        }
         next();
     }
 ];
@@ -96,6 +71,5 @@ module.exports = {
     attendanceRateLimiter,
     apiRateLimiter,
     requireAuthenticatedStudent,
-    validateChallengeData,
     validateAttendanceData
 };

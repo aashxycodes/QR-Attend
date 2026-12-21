@@ -8,6 +8,7 @@ import {
 } from '@/lib/db';
 import {
     DUPLICATE_FACE_THRESHOLD,
+    cosineSimilarity,
     euclideanDistance,
     validateFaceDescriptor,
 } from '@/lib/faceAuth';
@@ -57,7 +58,8 @@ export async function POST(request: NextRequest) {
         for (const other of existingFaces) {
             if (other.student_id === myId) continue;
             const dist = euclideanDistance(descriptor, other.face_descriptor);
-            if (dist < DUPLICATE_FACE_THRESHOLD) {
+            const sim = cosineSimilarity(descriptor, other.face_descriptor);
+            if (dist < DUPLICATE_FACE_THRESHOLD || sim > 0.84) {
                 return NextResponse.json(
                     {
                         error: 'This face closely matches an already registered student account. You cannot register the same face on another student ID.',

@@ -9,7 +9,7 @@ export async function POST(request: NextRequest) {
     }
 
     try {
-        const { sessionId, qrToken, pin, deviceId, challengeToken, biometricProofToken } = await request.json();
+        const { sessionId, qrToken, deviceId, biometricProofToken } = await request.json();
         const API_URL = process.env.NEXT_PUBLIC_SECURE_API_URL || 'http://localhost:5000';
         const backendToken = createStudentBackendAuthToken(auth.studentId, auth.fullName);
 
@@ -22,9 +22,7 @@ export async function POST(request: NextRequest) {
             body: JSON.stringify({
                 sessionId,
                 qrToken,
-                pin,
                 deviceId,
-                challengeToken,
                 biometricProofToken,
             }),
         });
