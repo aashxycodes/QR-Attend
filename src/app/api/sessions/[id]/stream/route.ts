@@ -1,6 +1,7 @@
 import { NextRequest } from 'next/server';
+import { v4 as uuid } from 'uuid';
 import { getAuthUser } from '@/lib/auth';
-import { getSessionById, getAttendeesBySession } from '@/lib/db';
+import { finalizeSessionIfEnded, getAttendeesBySession, getSessionById } from '@/lib/db';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,47 +15,52 @@ export async function GET(
     }
 
     const { id } = await params;
-    const session = await getSessionById(id);
-    if (!session) {
+    const rawSession = await getSessionById(id);
+    if (!rawSession) {
         return new Response('Session not found', { status: 404 });
     }
-    if (session.creator_id !== user.userId && user.role !== 'admin') {
+    if (rawSession.creator_id !== user.userId && user.role !== 'admin') {
         return new Response('Forbidden', { status: 403 });
     }
 
     const encoder = new TextEncoder();
     const stream = new ReadableStream({
         async start(controller) {
-
-            // Helper function to fetch latest attendees
-            const fetchAttendees = async () => {
-                return await getAttendeesBySession(id);
-            };
-
-            // Send initial attendees
             try {
-                const attendees = await fetchAttendees();
+                const session = await finalizeSessionIfEnded(rawSession, () => uuid());
+                const attendees = await getAttendeesBySession(id);
                 controller.enqueue(
-                    encoder.encode(`data: ${JSON.stringify({ type: 'init', attendees })}\n\n`)
+                    encoder.encode(`data: ${JSON.stringify({ type: 'init', status: session.status, attendees })}\n\n`)
                 );
             } catch (err) {
-                console.error("Stream init error", err);
+                console.error('Stream init error', err);
             }
 
-            // Poll for updates every 3 seconds (async safe for Supabase)
             const interval = setInterval(async () => {
                 try {
-                    const currentAttendees = await fetchAttendees();
+                    const latestRaw = await getSessionById(id);
+                    if (!latestRaw) {
+                        clearInterval(interval);
+                        controller.close();
+                        return;
+                    }
+                    const latest = await finalizeSessionIfEnded(latestRaw, () => uuid());
+                    const currentAttendees = await getAttendeesBySession(id);
                     controller.enqueue(
-                        encoder.encode(`data: ${JSON.stringify({ type: 'update', attendees: currentAttendees })}\n\n`)
+                        encoder.encode(
+                            `data: ${JSON.stringify({ type: 'update', status: latest.status, attendees: currentAttendees })}\n\n`
+                        )
                     );
+                    if (latest.status !== 'active') {
+                        clearInterval(interval);
+                        controller.close();
+                    }
                 } catch {
                     clearInterval(interval);
                     controller.close();
                 }
             }, 3000);
 
-            // Clean up on close
             _request.signal.addEventListener('abort', () => {
                 clearInterval(interval);
                 controller.close();
@@ -66,8 +72,8 @@ export async function GET(
         headers: {
             'Content-Type': 'text/event-stream',
             'Cache-Control': 'no-cache',
-            'Connection': 'keep-alive',
-            'Access-Control-Allow-Origin': '*'
+            Connection: 'keep-alive',
+            'Access-Control-Allow-Origin': '*',
         },
     });
 }

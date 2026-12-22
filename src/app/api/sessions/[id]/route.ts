@@ -2,8 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
 import { getAuthUser } from '@/lib/auth';
 import {
+    finalizeSessionIfEnded,
     getSessionById,
     getAttendeesBySession,
+    getSessionEndUtcMs,
     updateSessionStatus,
     deleteSession,
     getRegisteredStudentById,
@@ -17,13 +19,11 @@ export async function GET(
     { params }: { params: Promise<{ id: string }> }
 ) {
     const { id } = await params;
-    let session = await getSessionById(id);
-    if (!session) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
+    const rawSession = await getSessionById(id);
+    if (!rawSession) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
 
-    if (session.status === 'active' && session.expires_at && new Date() > new Date(session.expires_at)) {
-        await updateSessionStatus(id, 'expired');
-        session = { ...session, status: 'expired' };
-    }
+    const now = new Date();
+    const session = await finalizeSessionIfEnded(rawSession, () => uuid(), now);
 
     const authUser = await getAuthUser();
 
@@ -33,10 +33,12 @@ export async function GET(
 
     if (!authUser || (session.creator_id !== authUser.userId && authUser.role !== 'admin')) {
         return NextResponse.json({
+            serverNowIso: now.toISOString(),
             session: {
                 id: session.id,
                 title: session.title,
                 subject: session.subject,
+                subject_code: session.subject_code,
                 description: session.description,
                 target_class: session.target_class,
                 target_division: session.target_division,
@@ -55,6 +57,7 @@ export async function GET(
     ]);
 
     return NextResponse.json({
+        serverNowIso: now.toISOString(),
         session,
         attendees: attendeesList,
         expectedStudents,
@@ -69,11 +72,28 @@ export async function PATCH(
     const user = await getAuthUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const session = await getSessionById(id);
-    if (!session) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
-    if (session.creator_id !== user.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const rawSession = await getSessionById(id);
+    if (!rawSession) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
+    if (rawSession.creator_id !== user.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+
+    const session = await finalizeSessionIfEnded(rawSession, () => uuid());
+    if (user.role === 'teacher' && session.status !== 'active') {
+        return NextResponse.json(
+            { error: 'This attendance session is closed and cannot be modified.' },
+            { status: 403 }
+        );
+    }
 
     const { status } = await request.json();
+    if (status === 'active') {
+        const endMs = getSessionEndUtcMs(session);
+        if (endMs && Date.now() >= endMs) {
+            return NextResponse.json(
+                { error: 'Cannot reopen an attendance session after its scheduled end time.' },
+                { status: 403 }
+            );
+        }
+    }
     if (status) {
         await updateSessionStatus(id, status);
     }
@@ -90,9 +110,17 @@ export async function POST(
     const user = await getAuthUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const session = await getSessionById(id);
-    if (!session) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
-    if (session.creator_id !== user.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const rawSession = await getSessionById(id);
+    if (!rawSession) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
+    if (rawSession.creator_id !== user.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+
+    const session = await finalizeSessionIfEnded(rawSession, () => uuid());
+    if (user.role === 'teacher' && session.status !== 'active') {
+        return NextResponse.json(
+            { error: 'This attendance session is closed and cannot be modified.' },
+            { status: 403 }
+        );
+    }
 
     try {
         const body = await request.json();
@@ -142,9 +170,17 @@ export async function DELETE(
     const user = await getAuthUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
-    const session = await getSessionById(id);
-    if (!session) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
-    if (session.creator_id !== user.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    const rawSession = await getSessionById(id);
+    if (!rawSession) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
+    if (rawSession.creator_id !== user.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+
+    const session = await finalizeSessionIfEnded(rawSession, () => uuid());
+    if (user.role === 'teacher' && session.status !== 'active') {
+        return NextResponse.json(
+            { error: 'This attendance session is closed and cannot be modified.' },
+            { status: 403 }
+        );
+    }
 
     await deleteSession(id);
     return NextResponse.json({ message: 'Session deleted' });

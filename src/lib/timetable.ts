@@ -42,6 +42,7 @@ export interface ValidatedTimetableRow extends TimetableCsvRowInput {
 export interface TimetableEntryLike {
     id?: string;
     day_of_week: string;
+    subject_id?: string | null;
     subject: string;
     subject_code?: string;
     class_name: string;
@@ -57,6 +58,7 @@ export interface TimetableOverrideLike {
     timetable_entry_id?: string | null;
     override_date: string;
     action: 'extra' | 'cancel' | 'reschedule';
+    subject_id?: string | null;
     subject?: string;
     subject_code?: string;
     class_name?: string;
@@ -71,13 +73,19 @@ export interface SessionSummaryLike {
     id: string;
     status: string;
     expires_at?: string | null;
+    subject_id?: string | null;
+    subject?: string;
+    subject_code?: string;
     timetable_entry_id?: string | null;
     timetable_override_id?: string | null;
     lecture_date?: string | null;
+    opened_at?: string | null;
+    closed_at?: string | null;
     attendee_count?: number;
 }
 
 export type LectureLifecycleStatus = 'upcoming' | 'in_progress' | 'completed' | 'cancelled';
+export type LectureAttendanceWindow = 'before_start' | 'active_window' | 'ended' | 'cancelled';
 
 export interface ResolvedLecture {
     occurrenceKey: string;
@@ -85,6 +93,7 @@ export interface ResolvedLecture {
     dayOfWeek: DayOfWeek;
     timetableEntryId: string | null;
     timetableOverrideId: string | null;
+    subjectId: string | null;
     subject: string;
     subjectCode: string;
     className: string;
@@ -97,6 +106,7 @@ export interface ResolvedLecture {
     isCancelled: boolean;
     notes: string;
     lectureStatus: LectureLifecycleStatus;
+    attendanceWindow: LectureAttendanceWindow;
     attendanceStatus: 'not_started' | 'active' | 'closed' | 'expired';
     sessionId: string | null;
     attendeeCount: number;
@@ -262,6 +272,12 @@ export interface ValidateTimetableOptions {
     mode: 'replace' | 'append';
     existingEntries?: TimetableEntryLike[];
     validClassDivisions?: Set<string>; // normalized `${class_name.toLowerCase()}::${division.toLowerCase()}`
+    assignedSubject?: {
+        id: string;
+        subjectName: string;
+        subjectCode: string;
+    } | null;
+    otherTeachersEntries?: TimetableEntryLike[];
 }
 
 function makeDuplicateKey(entry: {
@@ -362,9 +378,24 @@ export function validateTimetableCsv(
         }
 
         if (normalizedDay && startNorm && endNorm && raw.subject && raw.className && raw.division) {
+            if (options.assignedSubject) {
+                const assignedNameNorm = options.assignedSubject.subjectName.trim().toLowerCase();
+                const assignedCodeNorm = options.assignedSubject.subjectCode.trim().toLowerCase();
+                const rawNameNorm = raw.subject.trim().toLowerCase();
+                const rawCodeNorm = raw.subjectCode.trim().toLowerCase();
+                const matchesName = rawNameNorm === assignedNameNorm || rawNameNorm === assignedCodeNorm;
+                const matchesCode = !rawCodeNorm || rawCodeNorm === assignedCodeNorm;
+                if (!matchesName || !matchesCode) {
+                    errors.push(
+                        `Subject must match your assigned subject "${options.assignedSubject.subjectName} (${options.assignedSubject.subjectCode})".`
+                    );
+                }
+            }
+
+            const effectiveSubject = options.assignedSubject ? options.assignedSubject.subjectName : raw.subject;
             const dupKey = makeDuplicateKey({
                 day: normalizedDay,
-                subject: raw.subject,
+                subject: effectiveSubject,
                 className: raw.className,
                 division: raw.division,
                 startTime: startNorm,
@@ -399,6 +430,22 @@ export function validateTimetableCsv(
                         errors.push(
                             `Overlaps with existing lecture "${existingOverlap.subject}" (${existingOverlap.start_time}–${existingOverlap.end_time}) on ${normalizedDay}.`
                         );
+                    } else if (options.otherTeachersEntries && options.otherTeachersEntries.length > 0) {
+                        const clsNorm = raw.className.trim().toLowerCase();
+                        const divNorm = raw.division.trim().toLowerCase();
+                        const classOverlap = options.otherTeachersEntries.find(
+                            (other) =>
+                                normalizeDayName(other.day_of_week) === normalizedDay &&
+                                other.class_name.trim().toLowerCase() === clsNorm &&
+                                other.division.trim().toLowerCase() === divNorm &&
+                                doTimeRangesOverlap(startNorm, endNorm, other.start_time, other.end_time)
+                        );
+                        if (classOverlap) {
+                            isOverlap = true;
+                            errors.push(
+                                `Overlaps with another teacher's lecture "${classOverlap.subject}" (${classOverlap.start_time}–${classOverlap.end_time}) for ${raw.className} / ${raw.division} on ${normalizedDay}.`
+                            );
+                        }
                     }
                 }
             }
@@ -417,13 +464,13 @@ export function validateTimetableCsv(
         validated.push({
             rowNumber,
             day: normalizedDay || (raw.day as DayOfWeek),
-            subject: raw.subject,
+            subject: options.assignedSubject && errors.length === 0 ? options.assignedSubject.subjectName : raw.subject,
             className: raw.className,
             division: raw.division,
             startTime: startNorm || raw.startTime,
             endTime: endNorm || raw.endTime,
             room: raw.room,
-            subjectCode: raw.subjectCode,
+            subjectCode: options.assignedSubject && errors.length === 0 ? options.assignedSubject.subjectCode : raw.subjectCode,
             errors,
             isDuplicate,
             isOverlap,
@@ -440,6 +487,118 @@ export function validateTimetableCsv(
     };
 }
 
+export function getInstitutionTimezone(): string {
+    const raw =
+        (typeof process !== 'undefined' && process.env?.INSTITUTION_TIMEZONE) ||
+        (typeof process !== 'undefined' && process.env?.NEXT_PUBLIC_INSTITUTION_TIMEZONE) ||
+        'Asia/Kolkata';
+    const candidate = String(raw || '').trim() || 'Asia/Kolkata';
+    try {
+        new Intl.DateTimeFormat('en-US', { timeZone: candidate });
+        return candidate;
+    } catch {
+        return 'UTC';
+    }
+}
+
+export interface InstitutionDateParts {
+    year: number;
+    month: number;
+    day: number;
+    hours: number;
+    minutes: number;
+    seconds: number;
+    totalMinutes: number;
+    dateStr: string;
+    timeHHMM: string;
+    dayOfWeek: DayOfWeek;
+}
+
+export function getInstitutionNowParts(
+    date = new Date(),
+    timeZone = getInstitutionTimezone()
+): InstitutionDateParts {
+    const formatter = new Intl.DateTimeFormat('en-CA', {
+        timeZone,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hourCycle: 'h23',
+    });
+
+    const parts = formatter.formatToParts(date);
+    const getNum = (type: Intl.DateTimeFormatPartTypes) => {
+        const val = parts.find((p) => p.type === type)?.value || '0';
+        return Number(val);
+    };
+
+    const year = getNum('year');
+    const month = getNum('month');
+    const day = getNum('day');
+    const hours = getNum('hour') % 24;
+    const minutes = getNum('minute');
+    const seconds = getNum('second');
+
+    const dateStr = `${String(year).padStart(4, '0')}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    const timeHHMM = `${String(hours).padStart(2, '0')}:${String(minutes).padStart(2, '0')}`;
+
+    return {
+        year,
+        month,
+        day,
+        hours,
+        minutes,
+        seconds,
+        totalMinutes: hours * 60 + minutes,
+        dateStr,
+        timeHHMM,
+        dayOfWeek: getDayOfWeekFromDateStr(dateStr),
+    };
+}
+
+export function institutionDateTimeToUtcDate(
+    dateStr: string,
+    timeHHMM: string,
+    timeZone = getInstitutionTimezone()
+): Date | null {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) return null;
+    const normalizedTime = normalizeTimeHHMM(timeHHMM);
+    if (!normalizedTime) return null;
+
+    const [year, month, day] = dateStr.split('-').map(Number);
+    const [hour, minute] = normalizedTime.split(':').map(Number);
+
+    const targetUtcGuess = Date.UTC(year, month - 1, day, hour, minute, 0, 0);
+    const firstParts = getInstitutionNowParts(new Date(targetUtcGuess), timeZone);
+    const firstAsUtc = Date.UTC(
+        firstParts.year,
+        firstParts.month - 1,
+        firstParts.day,
+        firstParts.hours,
+        firstParts.minutes,
+        firstParts.seconds,
+        0
+    );
+    const offset1 = firstAsUtc - targetUtcGuess;
+    const refined = new Date(targetUtcGuess - offset1);
+
+    const secondParts = getInstitutionNowParts(refined, timeZone);
+    const secondAsUtc = Date.UTC(
+        secondParts.year,
+        secondParts.month - 1,
+        secondParts.day,
+        secondParts.hours,
+        secondParts.minutes,
+        secondParts.seconds,
+        0
+    );
+    const offset2 = secondAsUtc - refined.getTime();
+    return new Date(targetUtcGuess - offset2);
+}
+
 export function getDayOfWeekFromDateStr(dateStr: string): DayOfWeek {
     const [year, month, day] = dateStr.split('-').map(Number);
     const utcDate = new Date(Date.UTC(year, (month || 1) - 1, day || 1));
@@ -448,21 +607,54 @@ export function getDayOfWeekFromDateStr(dateStr: string): DayOfWeek {
     return map[jsDay];
 }
 
-export function formatLocalDateYYYYMMDD(date = new Date()): string {
-    const yr = date.getFullYear();
-    const mo = String(date.getMonth() + 1).padStart(2, '0');
-    const da = String(date.getDate()).padStart(2, '0');
+export function formatLocalDateYYYYMMDD(
+    date = new Date(),
+    timeZone = getInstitutionTimezone()
+): string {
+    return getInstitutionNowParts(date, timeZone).dateStr;
+}
+
+export function getDateForDayInCurrentWeek(
+    dayOfWeek: DayOfWeek,
+    referenceDate = new Date(),
+    timeZone = getInstitutionTimezone()
+): string {
+    const refParts = getInstitutionNowParts(referenceDate, timeZone);
+    const refUtcMidnight = new Date(Date.UTC(refParts.year, refParts.month - 1, refParts.day));
+    const targetIdx = DAYS_OF_WEEK.indexOf(dayOfWeek); // 0=Mon..6=Sun
+    const jsDay = refUtcMidnight.getUTCDay(); // 0=Sun..6=Sat
+    const currentMonIdx = jsDay === 0 ? 6 : jsDay - 1;
+    const diff = targetIdx - currentMonIdx;
+    refUtcMidnight.setUTCDate(refUtcMidnight.getUTCDate() + diff);
+    const yr = refUtcMidnight.getUTCFullYear();
+    const mo = String(refUtcMidnight.getUTCMonth() + 1).padStart(2, '0');
+    const da = String(refUtcMidnight.getUTCDate()).padStart(2, '0');
     return `${yr}-${mo}-${da}`;
 }
 
-export function getDateForDayInCurrentWeek(dayOfWeek: DayOfWeek, referenceDate = new Date()): string {
-    const targetIdx = DAYS_OF_WEEK.indexOf(dayOfWeek); // 0=Mon..6=Sun
-    const jsDay = referenceDate.getDay(); // 0=Sun..6=Sat
-    const currentMonIdx = jsDay === 0 ? 6 : jsDay - 1;
-    const diff = targetIdx - currentMonIdx;
-    const d = new Date(referenceDate);
-    d.setDate(d.getDate() + diff);
-    return formatLocalDateYYYYMMDD(d);
+export function evaluateLectureAttendanceWindow(params: {
+    dateStr: string;
+    startTime: string;
+    endTime: string;
+    isCancelled: boolean;
+    now?: Date;
+    timeZone?: string;
+}): LectureAttendanceWindow {
+    if (params.isCancelled) return 'cancelled';
+    const now = params.now || new Date();
+    const timeZone = params.timeZone || getInstitutionTimezone();
+    const startUtc = institutionDateTimeToUtcDate(params.dateStr, params.startTime, timeZone);
+    const endUtc = institutionDateTimeToUtcDate(params.dateStr, params.endTime, timeZone);
+    if (!startUtc || !endUtc) {
+        const nowParts = getInstitutionNowParts(now, timeZone);
+        if (params.dateStr > nowParts.dateStr) return 'before_start';
+        if (params.dateStr < nowParts.dateStr) return 'ended';
+        return 'ended';
+    }
+    const nowMs = now.getTime();
+    if (nowMs < startUtc.getTime()) return 'before_start';
+    if (nowMs >= endUtc.getTime()) return 'ended';
+    return 'active_window';
 }
 
 export function computeLectureLifecycleStatus(params: {
@@ -472,27 +664,23 @@ export function computeLectureLifecycleStatus(params: {
     isCancelled: boolean;
     sessionStatus?: 'not_started' | 'active' | 'closed' | 'expired';
     now?: Date;
+    timeZone?: string;
 }): LectureLifecycleStatus {
     if (params.isCancelled) return 'cancelled';
     if (params.sessionStatus === 'closed') return 'completed';
 
-    const now = params.now || new Date();
-    const todayStr = formatLocalDateYYYYMMDD(now);
+    const win = evaluateLectureAttendanceWindow({
+        dateStr: params.dateStr,
+        startTime: params.startTime,
+        endTime: params.endTime,
+        isCancelled: false,
+        now: params.now,
+        timeZone: params.timeZone,
+    });
 
-    if (params.dateStr < todayStr) return 'completed';
-    if (params.dateStr > todayStr) return 'upcoming';
-
-    const nowMinutes = now.getHours() * 60 + now.getMinutes();
-    const startMin = timeToMinutes(params.startTime);
-    const endMin = timeToMinutes(params.endTime);
-
-    if (params.sessionStatus === 'active') return 'in_progress';
-    if (startMin >= 0 && endMin >= 0) {
-        if (nowMinutes < startMin) return 'upcoming';
-        if (nowMinutes >= startMin && nowMinutes < endMin) return 'in_progress';
-        return 'completed';
-    }
-    return 'upcoming';
+    if (win === 'before_start') return 'upcoming';
+    if (win === 'ended') return 'completed';
+    return 'in_progress';
 }
 
 export function resolveScheduleForDate(params: {
@@ -501,8 +689,16 @@ export function resolveScheduleForDate(params: {
     overrides: TimetableOverrideLike[];
     sessions: SessionSummaryLike[];
     now?: Date;
+    timeZone?: string;
 }): ResolvedLecture[] {
-    const { dateStr, entries, overrides, sessions, now = new Date() } = params;
+    const {
+        dateStr,
+        entries,
+        overrides,
+        sessions,
+        now = new Date(),
+        timeZone = getInstitutionTimezone(),
+    } = params;
     const dayOfWeek = getDayOfWeekFromDateStr(dateStr);
 
     const dateOverrides = overrides.filter((o) => o.override_date === dateStr);
@@ -529,17 +725,20 @@ export function resolveScheduleForDate(params: {
         }
     }
 
-    const resolveSessionState = (sess?: SessionSummaryLike): {
+    const resolveSessionState = (
+        sess: SessionSummaryLike | undefined,
+        windowState: LectureAttendanceWindow
+    ): {
         attendanceStatus: 'not_started' | 'active' | 'closed' | 'expired';
         sessionId: string | null;
         attendeeCount: number;
     } => {
         if (!sess) return { attendanceStatus: 'not_started', sessionId: null, attendeeCount: 0 };
-        const isExpired = sess.status === 'active' && sess.expires_at ? now > new Date(sess.expires_at) : false;
+        const isPastExpiry = sess.expires_at ? now.getTime() >= new Date(sess.expires_at).getTime() : false;
         const st =
-            sess.status === 'closed'
+            sess.status === 'closed' || (sess.status === 'active' && (isPastExpiry || windowState === 'ended'))
                 ? 'closed'
-                : sess.status === 'expired' || isExpired
+                : sess.status === 'expired'
                     ? 'expired'
                     : 'active';
         return {
@@ -558,6 +757,7 @@ export function resolveScheduleForDate(params: {
         const isCancelled = ov?.action === 'cancel';
         const isRescheduled = ov?.action === 'reschedule';
 
+        const subjectId = (isRescheduled && ov?.subject_id !== undefined) ? (ov.subject_id || null) : (entry.subject_id || null);
         const subject = (isRescheduled && ov?.subject) ? ov.subject : entry.subject;
         const subjectCode = (isRescheduled && ov?.subject_code !== undefined) ? ov.subject_code : (entry.subject_code || '');
         const className = (isRescheduled && ov?.class_name) ? ov.class_name : entry.class_name;
@@ -566,8 +766,16 @@ export function resolveScheduleForDate(params: {
         const endTime = (isRescheduled && ov?.end_time) ? ov.end_time : entry.end_time;
         const room = (isRescheduled && ov?.room !== undefined) ? ov.room : (entry.room || '');
 
+        const attendanceWindow = evaluateLectureAttendanceWindow({
+            dateStr,
+            startTime,
+            endTime,
+            isCancelled,
+            now,
+            timeZone,
+        });
         const linkedSession = (ov && sessionByOverrideId.get(ov.id)) || (entryId ? sessionByEntryId.get(entryId) : undefined);
-        const sessState = resolveSessionState(linkedSession);
+        const sessState = resolveSessionState(linkedSession, attendanceWindow);
 
         resolved.push({
             occurrenceKey: `${dateStr}::entry::${entryId}`,
@@ -575,6 +783,7 @@ export function resolveScheduleForDate(params: {
             dayOfWeek,
             timetableEntryId: entryId || null,
             timetableOverrideId: ov?.id || null,
+            subjectId,
             subject,
             subjectCode,
             className,
@@ -593,7 +802,9 @@ export function resolveScheduleForDate(params: {
                 isCancelled,
                 sessionStatus: sessState.attendanceStatus,
                 now,
+                timeZone,
             }),
+            attendanceWindow,
             attendanceStatus: sessState.attendanceStatus,
             sessionId: sessState.sessionId,
             attendeeCount: sessState.attendeeCount,
@@ -603,8 +814,16 @@ export function resolveScheduleForDate(params: {
     for (const extra of extraOverrides) {
         const startTime = extra.start_time || '09:00';
         const endTime = extra.end_time || '10:00';
+        const attendanceWindow = evaluateLectureAttendanceWindow({
+            dateStr,
+            startTime,
+            endTime,
+            isCancelled: false,
+            now,
+            timeZone,
+        });
         const linkedSession = sessionByOverrideId.get(extra.id);
-        const sessState = resolveSessionState(linkedSession);
+        const sessState = resolveSessionState(linkedSession, attendanceWindow);
 
         resolved.push({
             occurrenceKey: `${dateStr}::extra::${extra.id}`,
@@ -612,6 +831,7 @@ export function resolveScheduleForDate(params: {
             dayOfWeek,
             timetableEntryId: null,
             timetableOverrideId: extra.id,
+            subjectId: extra.subject_id || null,
             subject: extra.subject || 'Extra Lecture',
             subjectCode: extra.subject_code || '',
             className: extra.class_name || '',
@@ -630,7 +850,9 @@ export function resolveScheduleForDate(params: {
                 isCancelled: false,
                 sessionStatus: sessState.attendanceStatus,
                 now,
+                timeZone,
             }),
+            attendanceWindow,
             attendanceStatus: sessState.attendanceStatus,
             sessionId: sessState.sessionId,
             attendeeCount: sessState.attendeeCount,

@@ -1,16 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthTeacher } from '@/lib/auth';
 import {
+    getRegistryFilterOptions,
+    getSessionsWithCounts,
     getTimetableByTeacher,
     listTimetableEntries,
     listTimetableOverrides,
-    getSessionsWithCounts,
 } from '@/lib/db';
 import {
     DAYS_OF_WEEK,
     formatLocalDateYYYYMMDD,
     getDateForDayInCurrentWeek,
     getDayOfWeekFromDateStr,
+    getInstitutionTimezone,
     resolveScheduleForDate,
     type DayOfWeek,
 } from '@/lib/timetable';
@@ -24,15 +26,17 @@ export async function GET(request: NextRequest) {
     try {
         const requestedDate = request.nextUrl.searchParams.get('date') || '';
         const now = new Date();
+        const timeZone = getInstitutionTimezone();
         const todayDate = /^\d{4}-\d{2}-\d{2}$/.test(requestedDate)
             ? requestedDate
-            : formatLocalDateYYYYMMDD(now);
+            : formatLocalDateYYYYMMDD(now, timeZone);
 
-        const [timetable, entries, overrides, sessions] = await Promise.all([
+        const [timetable, entries, overrides, sessions, registryOptions] = await Promise.all([
             getTimetableByTeacher(auth.userId),
             listTimetableEntries(auth.userId),
             listTimetableOverrides(auth.userId),
             getSessionsWithCounts(auth.userId),
+            getRegistryFilterOptions(),
         ]);
 
         const weekly: Record<DayOfWeek, { date: string; lectures: ReturnType<typeof resolveScheduleForDate> }> = {
@@ -46,7 +50,7 @@ export async function GET(request: NextRequest) {
         };
 
         for (const day of DAYS_OF_WEEK) {
-            const dateForDay = getDateForDayInCurrentWeek(day, now);
+            const dateForDay = getDateForDayInCurrentWeek(day, now, timeZone);
             weekly[day] = {
                 date: dateForDay,
                 lectures: resolveScheduleForDate({
@@ -55,6 +59,7 @@ export async function GET(request: NextRequest) {
                     overrides,
                     sessions,
                     now,
+                    timeZone,
                 }),
             };
         }
@@ -65,13 +70,21 @@ export async function GET(request: NextRequest) {
             overrides,
             sessions,
             now,
+            timeZone,
         });
 
         return NextResponse.json({
+            assignedSubject: auth.assignedSubject || null,
+            serverNowIso: now.toISOString(),
+            institutionTimezone: timeZone,
+            registryOptions: {
+                classes: registryOptions.classes,
+                divisions: registryOptions.divisions,
+            },
             timetable,
             entries,
             overrides,
-            currentDay: getDayOfWeekFromDateStr(formatLocalDateYYYYMMDD(now)),
+            currentDay: getDayOfWeekFromDateStr(formatLocalDateYYYYMMDD(now, timeZone)),
             selectedDate: todayDate,
             selectedDay: getDayOfWeekFromDateStr(todayDate),
             weekly,

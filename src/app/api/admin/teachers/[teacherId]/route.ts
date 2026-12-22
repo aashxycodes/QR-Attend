@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthAdmin, hashPassword } from '@/lib/auth';
 import {
+    getSubjectById,
     getTeacherByTeacherId,
     updateTeacherByAdmin,
     deleteTeacherByAdmin,
@@ -28,6 +29,23 @@ export async function PATCH(
 
         if (body.fullName !== undefined) updates.fullName = String(body.fullName);
         if (body.email !== undefined) updates.email = String(body.email);
+        if (body.assignedSubjectId !== undefined) {
+            const subjectId = typeof body.assignedSubjectId === 'string' ? body.assignedSubjectId.trim() : '';
+            if (!subjectId) {
+                return NextResponse.json(
+                    { error: 'Assigned Subject is required (one subject per teacher).' },
+                    { status: 400 }
+                );
+            }
+            const subject = await getSubjectById(subjectId);
+            if (!subject) {
+                return NextResponse.json(
+                    { error: 'Selected subject was not found in Subject Management.' },
+                    { status: 400 }
+                );
+            }
+            updates.assignedSubjectId = subject.id;
+        }
         if (body.department !== undefined) updates.department = String(body.department);
         if (body.phone !== undefined) updates.phone = String(body.phone);
         if (body.institution !== undefined) updates.institution = String(body.institution);
@@ -46,6 +64,9 @@ export async function PATCH(
                 teacherId: updated.teacher_id,
                 fullName: updated.name,
                 email: updated.email,
+                assignedSubjectId: updated.assigned_subject_id || null,
+                assignedSubjectName: updated.assigned_subject?.subject_name || '',
+                assignedSubjectCode: updated.assigned_subject?.subject_code || '',
                 department: updated.department || '',
                 phone: updated.phone || '',
                 institution: updated.institution || '',

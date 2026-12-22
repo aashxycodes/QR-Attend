@@ -15,12 +15,19 @@ function getJWTSecret(): Uint8Array {
 
 export type AppUserRole = 'admin' | 'teacher';
 
+export interface AssignedSubjectInfo {
+    id: string;
+    subjectName: string;
+    subjectCode: string;
+}
+
 export interface AuthTokenPayload {
     userId: string;
     email: string;
     name: string;
     role: AppUserRole;
     teacherId?: string | null;
+    assignedSubject?: AssignedSubjectInfo | null;
 }
 
 export function resolveEffectiveRole(role?: string | null, teacherId?: string | null): AppUserRole {

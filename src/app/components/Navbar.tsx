@@ -71,6 +71,7 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
         if (path === '/dashboard/analytics') return 'analytics';
         if (path === '/dashboard/students') return 'students';
         if (path === '/dashboard/teachers') return 'teachers';
+        if (path === '/dashboard/subjects') return 'subjects';
         if (path === '/dashboard/profile') return 'profile';
         if (path.startsWith('/dashboard')) return 'dashboard';
         return null;
@@ -161,6 +162,15 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                         >
                             <span className="nav-item-icon"><BookOpen size={15} /></span>
                             <span className="nav-item-label">Teachers</span>
+                        </Link>
+
+                        <Link
+                            href="/dashboard/subjects"
+                            className={`nav-item-btn ${activeKey === 'subjects' ? 'is-active' : ''}`}
+                            id="nav-btn-subjects"
+                        >
+                            <span className="nav-item-icon"><ClipboardCheck size={15} /></span>
+                            <span className="nav-item-label">Subjects</span>
                         </Link>
 
                         <Link
@@ -300,6 +310,15 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
                             >
                                 <span className="mobile-icon-box"><BookOpen size={16} /></span>
                                 <span className="mobile-title">Teachers</span>
+                            </Link>
+
+                            <Link
+                                href="/dashboard/subjects"
+                                onClick={() => setMobileOpen(false)}
+                                className={`mobile-nav-item ${activeKey === 'subjects' ? 'is-active' : ''}`}
+                            >
+                                <span className="mobile-icon-box"><ClipboardCheck size={16} /></span>
+                                <span className="mobile-title">Subjects</span>
                             </Link>
 
                             <Link

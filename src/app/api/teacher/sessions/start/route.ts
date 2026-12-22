@@ -3,11 +3,17 @@ import { v4 as uuid } from 'uuid';
 import { getAuthTeacher } from '@/lib/auth';
 import {
     createSession,
+    finalizeSessionIfEnded,
     findLectureSessionForDate,
     listTimetableEntries,
     listTimetableOverrides,
 } from '@/lib/db';
-import { resolveScheduleForDate } from '@/lib/timetable';
+import {
+    evaluateLectureAttendanceWindow,
+    getInstitutionTimezone,
+    institutionDateTimeToUtcDate,
+    resolveScheduleForDate,
+} from '@/lib/timetable';
 
 export async function POST(request: NextRequest) {
     const auth = await getAuthTeacher();
@@ -15,12 +21,19 @@ export async function POST(request: NextRequest) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
     }
 
+    const assigned = auth.assignedSubject;
+    if (!assigned) {
+        return NextResponse.json(
+            { error: 'No subject is assigned to your teacher account. Contact your administrator first.' },
+            { status: 403 }
+        );
+    }
+
     try {
         const body = await request.json();
         const lectureDate = String(body.date || '').trim();
         const timetableEntryId = body.timetableEntryId ? String(body.timetableEntryId) : null;
         const timetableOverrideId = body.timetableOverrideId ? String(body.timetableOverrideId) : null;
-        const expiresInMinutes = Number(body.expiresInMinutes) || 120;
 
         if (!/^\d{4}-\d{2}-\d{2}$/.test(lectureDate)) {
             return NextResponse.json({ error: 'Valid lecture date (YYYY-MM-DD) is required.' }, { status: 400 });
@@ -33,6 +46,9 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        const now = new Date();
+        const timeZone = getInstitutionTimezone();
+
         const [entries, overrides] = await Promise.all([
             listTimetableEntries(auth.userId),
             listTimetableOverrides(auth.userId, lectureDate),
@@ -43,6 +59,8 @@ export async function POST(request: NextRequest) {
             entries,
             overrides,
             sessions: [],
+            now,
+            timeZone,
         });
 
         const matchedLecture = resolvedLectures.find(
@@ -52,31 +70,100 @@ export async function POST(request: NextRequest) {
         );
 
         if (!matchedLecture) {
-            return NextResponse.json({ error: 'Scheduled lecture not found for your account.' }, { status: 404 });
+            return NextResponse.json(
+                { error: 'Scheduled lecture not found for your account.' },
+                { status: 404 }
+            );
         }
 
         if (matchedLecture.isCancelled) {
-            return NextResponse.json({ error: 'Cannot start attendance for a cancelled lecture.' }, { status: 400 });
+            return NextResponse.json(
+                { error: 'Cannot start attendance for a cancelled lecture.' },
+                { status: 400 }
+            );
         }
 
-        const existingSession = await findLectureSessionForDate({
+        // Enforce single-subject-per-teacher restriction
+        const subjectMatchesId = matchedLecture.subjectId
+            ? matchedLecture.subjectId === assigned.id
+            : true;
+        const subjectMatchesName =
+            matchedLecture.subject.trim().toLowerCase() === assigned.subjectName.trim().toLowerCase() ||
+            matchedLecture.subject.trim().toLowerCase() === assigned.subjectCode.trim().toLowerCase();
+        const subjectMatchesCode =
+            !matchedLecture.subjectCode ||
+            matchedLecture.subjectCode.trim().toUpperCase() === assigned.subjectCode.trim().toUpperCase();
+
+        if (!subjectMatchesId || !subjectMatchesName || !subjectMatchesCode) {
+            return NextResponse.json(
+                {
+                    error: `You can only open attendance for your assigned subject (${assigned.subjectName} (${assigned.subjectCode})).`,
+                },
+                { status: 403 }
+            );
+        }
+
+        const existingSessionRaw = await findLectureSessionForDate({
             creatorId: auth.userId,
             lectureDate,
             timetableEntryId: matchedLecture.timetableEntryId,
             timetableOverrideId: matchedLecture.timetableOverrideId,
         });
 
-        if (existingSession) {
-            return NextResponse.json({ session: existingSession, reused: true });
+        const windowState = evaluateLectureAttendanceWindow({
+            dateStr: lectureDate,
+            startTime: matchedLecture.startTime,
+            endTime: matchedLecture.endTime,
+            isCancelled: matchedLecture.isCancelled,
+            now,
+            timeZone,
+        });
+
+        if (existingSessionRaw) {
+            const existingSession = await finalizeSessionIfEnded(existingSessionRaw, () => uuid(), now);
+            if (existingSession.status === 'active' && windowState === 'active_window') {
+                return NextResponse.json({ session: existingSession, reused: true });
+            }
+            return NextResponse.json(
+                {
+                    error: 'This attendance session is already closed.',
+                    session: existingSession,
+                },
+                { status: 403 }
+            );
         }
 
-        const expiresAt = expiresInMinutes > 0
-            ? new Date(Date.now() + expiresInMinutes * 60 * 1000).toISOString()
-            : null;
+        // Never create a session or attendance records before start time or after end time
+        if (windowState === 'before_start') {
+            return NextResponse.json(
+                {
+                    error: `Attendance will be available when the scheduled lecture begins (${matchedLecture.startTime}).`,
+                },
+                { status: 403 }
+            );
+        }
 
+        if (windowState === 'ended') {
+            return NextResponse.json(
+                {
+                    error: `Scheduled lecture ended at ${matchedLecture.endTime}. Attendance cannot be opened after the lecture end time.`,
+                },
+                { status: 403 }
+            );
+        }
+
+        const endUtc = institutionDateTimeToUtcDate(lectureDate, matchedLecture.endTime, timeZone);
+        if (!endUtc || endUtc.getTime() <= now.getTime()) {
+            return NextResponse.json(
+                { error: 'Lecture time window has already elapsed.' },
+                { status: 403 }
+            );
+        }
+
+        const expiresAt = endUtc.toISOString();
         const timeLabel = `${matchedLecture.startTime}–${matchedLecture.endTime}`;
         const roomLabel = matchedLecture.room ? ` · ${matchedLecture.room}` : '';
-        const title = `${matchedLecture.subject} (${matchedLecture.className} ${matchedLecture.division})`;
+        const title = `${assigned.subjectName} (${assigned.subjectCode}) · ${matchedLecture.className} ${matchedLecture.division}`;
         const description = `${lectureDate} · ${timeLabel}${roomLabel}`;
 
         const session = await createSession(
@@ -85,8 +172,10 @@ export async function POST(request: NextRequest) {
             description,
             auth.userId,
             expiresAt,
-            matchedLecture.subject,
+            assigned.subjectName,
             {
+                subjectId: assigned.id,
+                subjectCode: assigned.subjectCode,
                 targetClass: matchedLecture.className,
                 targetDivision: matchedLecture.division,
                 timetableEntryId: matchedLecture.timetableEntryId,
@@ -95,6 +184,7 @@ export async function POST(request: NextRequest) {
                 startTime: matchedLecture.startTime,
                 endTime: matchedLecture.endTime,
                 room: matchedLecture.room,
+                openedAt: now.toISOString(),
             }
         );
 

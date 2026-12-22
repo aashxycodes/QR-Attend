@@ -174,6 +174,10 @@ export default function DashboardPage() {
                                 <Users size={16} />
                                 Student Registry
                             </Link>
+                            <Link href="/dashboard/subjects" className="btn btn-secondary">
+                                <BookOpen size={16} />
+                                Subjects
+                            </Link>
                             <Link href="/dashboard/teachers" className="btn btn-secondary">
                                 <BookOpen size={16} />
                                 Teachers

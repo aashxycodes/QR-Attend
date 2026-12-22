@@ -14,6 +14,7 @@ export {
     resolveEffectiveRole,
     type AuthTokenPayload,
     type AppUserRole,
+    type AssignedSubjectInfo,
 } from './authCore';
 
 export async function getAuthUser(): Promise<AuthTokenPayload | null> {
@@ -39,6 +40,13 @@ export async function getAuthUser(): Promise<AuthTokenPayload | null> {
         name: dbUser.name,
         role: effectiveRole,
         teacherId: dbUser.teacher_id || null,
+        assignedSubject: dbUser.assigned_subject
+            ? {
+                id: dbUser.assigned_subject.id,
+                subjectName: dbUser.assigned_subject.subject_name,
+                subjectCode: dbUser.assigned_subject.subject_code,
+            }
+            : null,
     };
 }
 

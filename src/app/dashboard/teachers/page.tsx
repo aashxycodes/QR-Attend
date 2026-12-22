@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import Link from 'next/link';
 import {
     UserPlus,
     Search,
@@ -18,6 +19,9 @@ interface TeacherRow {
     teacherId: string;
     fullName: string;
     email: string;
+    assignedSubjectId: string | null;
+    assignedSubjectName: string;
+    assignedSubjectCode: string;
     department: string;
     phone: string;
     institution: string;
@@ -25,9 +29,16 @@ interface TeacherRow {
     createdAt: string;
 }
 
+interface SubjectOption {
+    id: string;
+    subjectName: string;
+    subjectCode: string;
+}
+
 export default function AdminTeachersPage() {
     const router = useRouter();
     const [teachers, setTeachers] = useState<TeacherRow[]>([]);
+    const [subjects, setSubjects] = useState<SubjectOption[]>([]);
     const [loading, setLoading] = useState(true);
     const [searchQuery, setSearchQuery] = useState('');
     const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
@@ -37,6 +48,7 @@ export default function AdminTeachersPage() {
     const [formTeacherId, setFormTeacherId] = useState('');
     const [formFullName, setFormFullName] = useState('');
     const [formEmail, setFormEmail] = useState('');
+    const [formSubjectId, setFormSubjectId] = useState('');
     const [formDepartment, setFormDepartment] = useState('');
     const [formPhone, setFormPhone] = useState('');
     const [formInstitution, setFormInstitution] = useState('');
@@ -54,13 +66,20 @@ export default function AdminTeachersPage() {
 
     const fetchTeachers = useCallback(async () => {
         try {
-            const res = await fetch('/api/admin/teachers', { cache: 'no-store' });
+            const [res, subjRes] = await Promise.all([
+                fetch('/api/admin/teachers', { cache: 'no-store' }),
+                fetch('/api/admin/subjects', { cache: 'no-store' }),
+            ]);
             if (res.status === 401) {
                 router.push('/login');
                 return;
             }
             const data = await res.json();
             setTeachers(data.teachers || []);
+            if (subjRes.ok) {
+                const subjData = await subjRes.json();
+                setSubjects(subjData.subjects || []);
+            }
         } finally {
             setLoading(false);
         }
@@ -75,6 +94,7 @@ export default function AdminTeachersPage() {
         setFormTeacherId('');
         setFormFullName('');
         setFormEmail('');
+        setFormSubjectId(subjects[0]?.id || '');
         setFormDepartment('');
         setFormPhone('');
         setFormInstitution('');
@@ -87,6 +107,7 @@ export default function AdminTeachersPage() {
         setFormTeacherId(t.teacherId);
         setFormFullName(t.fullName);
         setFormEmail(t.email);
+        setFormSubjectId(t.assignedSubjectId || subjects[0]?.id || '');
         setFormDepartment(t.department || '');
         setFormPhone(t.phone || '');
         setFormInstitution(t.institution || '');
@@ -96,6 +117,10 @@ export default function AdminTeachersPage() {
 
     const handleSaveTeacher = async (e: React.FormEvent) => {
         e.preventDefault();
+        if (!formSubjectId) {
+            showToast('error', 'Select an assigned subject from Subject Management.');
+            return;
+        }
         setSaving(true);
         try {
             if (editingId) {
@@ -105,6 +130,7 @@ export default function AdminTeachersPage() {
                     body: JSON.stringify({
                         fullName: formFullName,
                         email: formEmail,
+                        assignedSubjectId: formSubjectId,
                         department: formDepartment,
                         phone: formPhone,
                         institution: formInstitution,
@@ -124,6 +150,7 @@ export default function AdminTeachersPage() {
                         teacherId: formTeacherId,
                         fullName: formFullName,
                         email: formEmail,
+                        assignedSubjectId: formSubjectId,
                         department: formDepartment,
                         phone: formPhone,
                         institution: formInstitution,
@@ -199,7 +226,9 @@ export default function AdminTeachersPage() {
             t.teacherId.toLowerCase().includes(q) ||
             t.fullName.toLowerCase().includes(q) ||
             t.email.toLowerCase().includes(q) ||
-            t.department.toLowerCase().includes(q)
+            t.department.toLowerCase().includes(q) ||
+            t.assignedSubjectName.toLowerCase().includes(q) ||
+            t.assignedSubjectCode.toLowerCase().includes(q)
         );
     });
 
@@ -221,13 +250,19 @@ export default function AdminTeachersPage() {
                     <div>
                         <h1>Teacher Authorization &amp; Accounts</h1>
                         <p className="dashboard-user-meta">
-                            Create and authorize faculty accounts with Teacher ID &amp; password credentials
+                            Assign one subject per teacher and authorize credentials for the Teacher Portal
                         </p>
                     </div>
-                    <button type="button" className="btn btn-primary" onClick={openAddModal}>
-                        <UserPlus size={16} />
-                        Add Teacher
-                    </button>
+                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                        <Link href="/dashboard/subjects" className="btn btn-secondary">
+                            <BookOpen size={16} />
+                            Manage Subjects
+                        </Link>
+                        <button type="button" className="btn btn-primary" onClick={openAddModal}>
+                            <UserPlus size={16} />
+                            Add Teacher
+                        </button>
+                    </div>
                 </div>
 
                 <div className="metric-strip metric-strip-3 mb-32">
@@ -254,7 +289,7 @@ export default function AdminTeachersPage() {
                             type="text"
                             className="input"
                             style={{ paddingLeft: 36 }}
-                            placeholder="Search by Teacher ID, name, email, or department..."
+                            placeholder="Search by Teacher ID, name, email, department, or subject..."
                             value={searchQuery}
                             onChange={(e) => setSearchQuery(e.target.value)}
                         />
@@ -278,6 +313,7 @@ export default function AdminTeachersPage() {
                                 <tr>
                                     <th>Teacher ID</th>
                                     <th>Name</th>
+                                    <th>Assigned Subject</th>
                                     <th>Email</th>
                                     <th>Department</th>
                                     <th>Status</th>
@@ -291,6 +327,25 @@ export default function AdminTeachersPage() {
                                             {t.teacherId}
                                         </td>
                                         <td style={{ fontWeight: 500 }}>{t.fullName}</td>
+                                        <td>
+                                            {t.assignedSubjectName ? (
+                                                <span style={{
+                                                    display: 'inline-flex',
+                                                    alignItems: 'center',
+                                                    gap: 6,
+                                                    fontSize: '0.8rem',
+                                                    fontWeight: 600,
+                                                    padding: '3px 9px',
+                                                    borderRadius: 9999,
+                                                    background: 'var(--accent-primary-muted)',
+                                                    color: 'var(--accent-primary)',
+                                                }}>
+                                                    {t.assignedSubjectName} ({t.assignedSubjectCode})
+                                                </span>
+                                            ) : (
+                                                <span className="status-badge expired">Unassigned</span>
+                                            )}
+                                        </td>
                                         <td style={{ color: 'var(--text-secondary)' }}>{t.email}</td>
                                         <td>{t.department || '—'}</td>
                                         <td>
@@ -374,6 +429,36 @@ export default function AdminTeachersPage() {
                                         required
                                     />
                                 </div>
+                            </div>
+
+                            <div className="input-group" style={{ marginTop: 14 }}>
+                                <label htmlFor="t-subj">Assigned Subject (One Subject Per Teacher)</label>
+                                {subjects.length === 0 ? (
+                                    <div className="alert alert-error" style={{ marginTop: 6, marginBottom: 0 }}>
+                                        <span className="alert-icon"><AlertTriangle size={16} /></span>
+                                        <span>
+                                            No subjects found.{' '}
+                                            <Link href="/dashboard/subjects" style={{ textDecoration: 'underline', fontWeight: 600 }}>
+                                                Create a subject first
+                                            </Link>.
+                                        </span>
+                                    </div>
+                                ) : (
+                                    <select
+                                        id="t-subj"
+                                        className="select"
+                                        value={formSubjectId}
+                                        onChange={(e) => setFormSubjectId(e.target.value)}
+                                        required
+                                    >
+                                        <option value="">-- Select Assigned Subject --</option>
+                                        {subjects.map((s) => (
+                                            <option key={s.id} value={s.id}>
+                                                {s.subjectName} ({s.subjectCode})
+                                            </option>
+                                        ))}
+                                    </select>
+                                )}
                             </div>
 
                             <div className="profile-form-row" style={{ marginTop: 14 }}>

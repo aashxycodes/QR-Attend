@@ -90,7 +90,14 @@ export default function TeacherProfilePage() {
                 <div className="profile-info">
                     <h1>{teacher.fullName}</h1>
                     <p className="profile-email">{teacher.email}</p>
-                    <span className="profile-role">Teacher · {teacher.teacherId}</span>
+                    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 4 }}>
+                        <span className="profile-role">Teacher · {teacher.teacherId}</span>
+                        {teacher.assignedSubject && (
+                            <span className="profile-role" style={{ background: 'var(--accent-primary-muted)', color: 'var(--accent-primary)' }}>
+                                {teacher.assignedSubject.subjectName} ({teacher.assignedSubject.subjectCode})
+                            </span>
+                        )}
+                    </div>
                 </div>
             </div>
 
@@ -118,6 +125,22 @@ export default function TeacherProfilePage() {
                                 required
                             />
                         </div>
+                    </div>
+
+                    <div className="input-group" style={{ marginTop: 14 }}>
+                        <label htmlFor="tp-subj">Assigned Subject (Admin Managed)</label>
+                        <input
+                            id="tp-subj"
+                            className="input"
+                            value={
+                                teacher.assignedSubject
+                                    ? `${teacher.assignedSubject.subjectName} (${teacher.assignedSubject.subjectCode})`
+                                    : 'Not Assigned — Contact Administrator'
+                            }
+                            disabled
+                            readOnly
+                            style={{ fontWeight: 600, color: 'var(--accent-primary)' }}
+                        />
                     </div>
 
                     <div className="profile-form-row" style={{ marginTop: 14 }}>

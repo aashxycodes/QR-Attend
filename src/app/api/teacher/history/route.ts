@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthTeacher } from '@/lib/auth';
-import { getTeacherHistorySessions } from '@/lib/db';
+import { getTeacherHistoryBundle } from '@/lib/db';
 
 function csvEscape(value: string | number): string {
     const str = String(value ?? '');
@@ -17,62 +17,84 @@ export async function GET(request: NextRequest) {
     }
 
     try {
-        const allSessions = await getTeacherHistorySessions(auth.userId);
         const searchParams = request.nextUrl.searchParams;
-
         const dateFilter = (searchParams.get('date') || '').trim();
-        const subjectFilter = (searchParams.get('subject') || '').trim().toLowerCase();
-        const classFilter = (searchParams.get('className') || '').trim().toLowerCase();
-        const divisionFilter = (searchParams.get('division') || '').trim().toLowerCase();
+        const classFilter = (searchParams.get('className') || '').trim();
+        const divisionFilter = (searchParams.get('division') || '').trim();
         const format = (searchParams.get('format') || '').trim().toLowerCase();
 
-        let filtered = allSessions;
-        if (dateFilter) {
-            filtered = filtered.filter((s) => s.date === dateFilter);
-        }
-        if (subjectFilter && subjectFilter !== 'all') {
-            filtered = filtered.filter((s) => s.subject.toLowerCase() === subjectFilter);
-        }
-        if (classFilter && classFilter !== 'all') {
-            filtered = filtered.filter((s) => s.className.toLowerCase() === classFilter);
-        }
-        if (divisionFilter && divisionFilter !== 'all') {
-            filtered = filtered.filter((s) => s.division.toLowerCase() === divisionFilter);
-        }
+        const bundle = await getTeacherHistoryBundle(auth.userId, {
+            date: dateFilter || undefined,
+            className: classFilter || undefined,
+            division: divisionFilter || undefined,
+        });
 
         if (format === 'csv') {
             const lines: string[] = [
-                'Date,Subject,Class,Division,Time,Room,Session Status,Student ID,Student Name,Attendance Status,Marked At',
+                'Section,Student ID,Student Name,Class,Division,Present Classes,Valid Sessions,Attendance %,Date,Time,Room,Subject,Session Status,Attendance Status,Verification Method,Marked At',
             ];
-            for (const s of filtered) {
+
+            for (const stat of bundle.studentStats) {
+                lines.push([
+                    csvEscape('Summary'),
+                    csvEscape(stat.studentId),
+                    csvEscape(stat.fullName),
+                    csvEscape(stat.className),
+                    csvEscape(stat.division),
+                    csvEscape(stat.presentCount),
+                    csvEscape(stat.validSessionsCount),
+                    csvEscape(`${stat.attendancePercentage}%`),
+                    '',
+                    '',
+                    '',
+                    csvEscape(auth.assignedSubject ? `${auth.assignedSubject.subjectName} (${auth.assignedSubject.subjectCode})` : ''),
+                    '',
+                    '',
+                    '',
+                    '',
+                ].join(','));
+            }
+
+            for (const s of bundle.sessions) {
                 const timeRange = s.startTime && s.endTime ? `${s.startTime}-${s.endTime}` : '';
+                const subjDisplay = s.subjectCode ? `${s.subject} (${s.subjectCode})` : s.subject;
                 if (s.attendees.length === 0) {
                     lines.push([
-                        csvEscape(s.date),
-                        csvEscape(s.subject),
+                        csvEscape('Lecture'),
+                        '',
+                        '',
                         csvEscape(s.className),
                         csvEscape(s.division),
+                        '',
+                        '',
+                        '',
+                        csvEscape(s.date),
                         csvEscape(timeRange),
                         csvEscape(s.room),
+                        csvEscape(subjDisplay),
                         csvEscape(s.status),
-                        '',
-                        '',
                         'no_records',
+                        '',
                         '',
                     ].join(','));
                 } else {
                     for (const a of s.attendees) {
                         lines.push([
-                            csvEscape(s.date),
-                            csvEscape(s.subject),
-                            csvEscape(s.className),
-                            csvEscape(s.division),
-                            csvEscape(timeRange),
-                            csvEscape(s.room),
-                            csvEscape(s.status),
+                            csvEscape('Lecture'),
                             csvEscape(a.student_id),
                             csvEscape(a.student_name),
+                            csvEscape(s.className),
+                            csvEscape(s.division),
+                            '',
+                            '',
+                            '',
+                            csvEscape(s.date),
+                            csvEscape(timeRange),
+                            csvEscape(s.room),
+                            csvEscape(subjDisplay),
+                            csvEscape(s.status),
                             csvEscape(a.status === 'absent' ? 'absent' : 'present'),
+                            csvEscape(a.verification_method || ''),
                             csvEscape(a.marked_at),
                         ].join(','));
                     }
@@ -83,18 +105,16 @@ export async function GET(request: NextRequest) {
                 status: 200,
                 headers: {
                     'Content-Type': 'text/csv; charset=utf-8',
-                    'Content-Disposition': `attachment; filename="teacher-attendance-report.csv"`,
+                    'Content-Disposition': `attachment; filename="teacher-attendance-history.csv"`,
                 },
             });
         }
 
-        const subjects = Array.from(new Set(allSessions.map((s) => s.subject).filter(Boolean))).sort();
-        const classes = Array.from(new Set(allSessions.map((s) => s.className).filter(Boolean))).sort();
-        const divisions = Array.from(new Set(allSessions.map((s) => s.division).filter(Boolean))).sort();
-
         return NextResponse.json({
-            sessions: filtered,
-            filters: { subjects, classes, divisions },
+            assignedSubject: auth.assignedSubject || null,
+            studentStats: bundle.studentStats,
+            sessions: bundle.sessions,
+            filters: bundle.filters,
         });
     } catch (error) {
         console.error('Teacher history error:', error);

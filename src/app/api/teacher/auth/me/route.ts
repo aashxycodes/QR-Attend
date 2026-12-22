@@ -19,6 +19,13 @@ export async function GET() {
             teacherId: user.teacher_id,
             fullName: user.name,
             email: user.email,
+            assignedSubject: user.assigned_subject
+                ? {
+                    id: user.assigned_subject.id,
+                    subjectName: user.assigned_subject.subject_name,
+                    subjectCode: user.assigned_subject.subject_code,
+                }
+                : null,
             department: user.department || '',
             phone: user.phone || '',
             institution: user.institution || '',

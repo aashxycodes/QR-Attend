@@ -249,6 +249,7 @@ export async function POST(request: NextRequest) {
             subject: resolvedSubject,
             deviceHash,
             ipAddress,
+            verificationMethod: requireFace ? 'QR + Face Biometric' : 'QR',
         });
 
         if ('conflict' in writeResult) {

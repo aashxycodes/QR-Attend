@@ -27,6 +27,11 @@ export interface TeacherProfile {
     teacherId: string;
     fullName: string;
     email: string;
+    assignedSubject?: {
+        id: string;
+        subjectName: string;
+        subjectCode: string;
+    } | null;
     department: string;
     phone: string;
     institution: string;
@@ -169,6 +174,11 @@ export default function TeacherPortalLayout({ children }: { children: React.Reac
                                     <div style={{ fontSize: '0.72rem', color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)' }}>
                                         {teacher.teacherId}
                                     </div>
+                                    {teacher.assignedSubject && (
+                                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', marginTop: 2 }}>
+                                            {teacher.assignedSubject.subjectName} ({teacher.assignedSubject.subjectCode})
+                                        </div>
+                                    )}
                                 </div>
                             )}
                         </div>

@@ -38,6 +38,13 @@ export async function PATCH(request: NextRequest) {
                 teacherId: updated.teacher_id,
                 fullName: updated.name,
                 email: updated.email,
+                assignedSubject: user.assigned_subject
+                    ? {
+                        id: user.assigned_subject.id,
+                        subjectName: user.assigned_subject.subject_name,
+                        subjectCode: user.assigned_subject.subject_code,
+                    }
+                    : null,
                 department: updated.department || '',
                 phone: updated.phone || '',
                 institution: updated.institution || '',

@@ -7,14 +7,18 @@ import {
     Upload,
     Calendar,
     Clock,
-    QrCode,
     ArrowRight,
     AlertTriangle,
+    BookOpen,
 } from '@/app/components/Icons';
 import { useTeacherPortal } from '../layout';
+import LectureActionButton from '../../components/LectureActionButton';
 import type { ResolvedLecture } from '@/lib/timetable';
 
 interface TimetableSummaryResponse {
+    assignedSubject?: { id: string; subjectName: string; subjectCode: string } | null;
+    serverNowIso?: string;
+    institutionTimezone?: string;
     entries: Array<{ id: string }>;
     currentDay: string;
     selectedDate: string;
@@ -37,6 +41,8 @@ export default function TeacherDashboardPage() {
     const [loading, setLoading] = useState(true);
     const [startingKey, setStartingKey] = useState<string | null>(null);
     const [error, setError] = useState('');
+    const [serverOffsetMs, setServerOffsetMs] = useState(0);
+    const [tickNow, setTickNow] = useState(() => new Date());
 
     const loadDashboard = useCallback(async () => {
         try {
@@ -45,7 +51,11 @@ export default function TeacherDashboardPage() {
                 fetch('/api/teacher/history', { cache: 'no-store' }),
             ]);
             if (ttRes.ok) {
-                setTimetableData(await ttRes.json());
+                const ttJson: TimetableSummaryResponse = await ttRes.json();
+                setTimetableData(ttJson);
+                if (ttJson.serverNowIso) {
+                    setServerOffsetMs(new Date(ttJson.serverNowIso).getTime() - Date.now());
+                }
             }
             if (histRes.ok) {
                 setHistoryData(await histRes.json());
@@ -58,6 +68,14 @@ export default function TeacherDashboardPage() {
     useEffect(() => {
         loadDashboard();
     }, [loadDashboard]);
+
+    useEffect(() => {
+        const timer = setInterval(() => {
+            setTickNow(new Date(Date.now() + serverOffsetMs));
+        }, 15000);
+        setTickNow(new Date(Date.now() + serverOffsetMs));
+        return () => clearInterval(timer);
+    }, [serverOffsetMs]);
 
     const handleTakeAttendance = async (lecture: ResolvedLecture) => {
         if (lecture.sessionId) {
@@ -79,6 +97,7 @@ export default function TeacherDashboardPage() {
             const data = await res.json();
             if (!res.ok) {
                 setError(data.error || 'Could not start attendance session.');
+                loadDashboard();
                 return;
             }
             router.push(`/teacher/sessions/${data.session.id}`);
@@ -96,6 +115,7 @@ export default function TeacherDashboardPage() {
         .toUpperCase()
         .slice(0, 2);
 
+    const assignedSubject = timetableData?.assignedSubject ?? teacher.assignedSubject ?? null;
     const todayLectures = timetableData?.todayLectures || [];
     const activeSessions = (historyData?.sessions || []).filter((s) => s.status === 'active');
     const totalSessions = historyData?.sessions.length || 0;
@@ -116,10 +136,28 @@ export default function TeacherDashboardPage() {
                         <h1 style={{ fontSize: '1.45rem', fontWeight: 700, letterSpacing: '-0.02em' }}>
                             {teacher.fullName}
                         </h1>
-                        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 4, fontSize: '0.85rem', color: 'var(--text-muted)' }}>
+                        <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 4, fontSize: '0.85rem', color: 'var(--text-muted)', alignItems: 'center' }}>
                             <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--accent-primary)', fontWeight: 600 }}>
                                 {teacher.teacherId}
                             </span>
+                            {assignedSubject ? (
+                                <span style={{
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 5,
+                                    fontSize: '0.78rem',
+                                    fontWeight: 600,
+                                    padding: '2px 9px',
+                                    borderRadius: 9999,
+                                    background: 'var(--accent-primary-muted)',
+                                    color: 'var(--accent-primary)',
+                                }}>
+                                    <BookOpen size={13} />
+                                    {assignedSubject.subjectName} ({assignedSubject.subjectCode})
+                                </span>
+                            ) : (
+                                <span className="status-badge expired">No Subject Assigned</span>
+                            )}
                             {teacher.department && <span>{teacher.department}</span>}
                             {teacher.institution && <span>{teacher.institution}</span>}
                         </div>
@@ -211,19 +249,10 @@ export default function TeacherDashboardPage() {
                             <div key={lecture.occurrenceKey} className="session-row">
                                 <div className="session-row-main">
                                     <div className="session-row-title-line">
-                                        <span className="session-row-title">{lecture.subject}</span>
-                                        {lecture.subjectCode && (
-                                            <span style={{
-                                                fontSize: '0.72rem',
-                                                fontFamily: 'var(--font-mono)',
-                                                padding: '2px 8px',
-                                                borderRadius: 9999,
-                                                background: 'var(--accent-primary-muted)',
-                                                color: 'var(--accent-primary)',
-                                            }}>
-                                                {lecture.subjectCode}
-                                            </span>
-                                        )}
+                                        <span className="session-row-title">
+                                            {lecture.subject}
+                                            {lecture.subjectCode ? ` (${lecture.subjectCode})` : ''}
+                                        </span>
                                         <span style={{
                                             fontSize: '0.72rem',
                                             fontFamily: 'var(--font-mono)',
@@ -249,30 +278,22 @@ export default function TeacherDashboardPage() {
                                     </div>
                                     <p className="session-row-desc">
                                         {lecture.startTime} – {lecture.endTime}
-                                        {lecture.room ? ` · ${lecture.room}` : ''}
+                                        {lecture.room ? ` · Room ${lecture.room}` : ''}
                                         {lecture.isExtra ? ' · Extra lecture' : ''}
                                         {lecture.isRescheduled ? ' · Rescheduled for today' : ''}
                                     </p>
                                 </div>
 
                                 <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexShrink: 0 }}>
-                                    {!lecture.isCancelled && (
-                                        <button
-                                            type="button"
-                                            className={`btn btn-sm ${lecture.attendanceStatus === 'closed' ? 'btn-secondary' : 'btn-primary'}`}
-                                            onClick={() => handleTakeAttendance(lecture)}
-                                            disabled={startingKey === lecture.occurrenceKey}
-                                        >
-                                            <QrCode size={14} />
-                                            {startingKey === lecture.occurrenceKey
-                                                ? 'Starting...'
-                                                : lecture.attendanceStatus === 'active'
-                                                    ? 'Open Live QR'
-                                                    : lecture.attendanceStatus === 'closed'
-                                                        ? 'View Report'
-                                                        : 'Take Attendance'}
-                                        </button>
-                                    )}
+                                    <LectureActionButton
+                                        lecture={lecture}
+                                        now={tickNow}
+                                        timeZone={timetableData?.institutionTimezone}
+                                        startingKey={startingKey}
+                                        hasAssignedSubject={Boolean(assignedSubject)}
+                                        onAction={handleTakeAttendance}
+                                        compact
+                                    />
                                 </div>
                             </div>
                         );

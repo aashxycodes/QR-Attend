@@ -3,6 +3,7 @@ import { v4 as uuid } from 'uuid';
 import { getAuthTeacher } from '@/lib/auth';
 import {
     getValidClassDivisionSet,
+    listAllTimetableEntries,
     listTimetableEntries,
     saveTimetableEntries,
 } from '@/lib/db';
@@ -12,6 +13,13 @@ export async function POST(request: NextRequest) {
     const auth = await getAuthTeacher();
     if (!auth) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+
+    if (!auth.assignedSubject) {
+        return NextResponse.json(
+            { error: 'No subject is assigned to your teacher account. Contact your administrator to assign a subject first.' },
+            { status: 403 }
+        );
     }
 
     try {
@@ -24,15 +32,20 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'CSV content is empty.' }, { status: 400 });
         }
 
-        const [existingEntries, validClassDivisions] = await Promise.all([
+        const [existingEntries, allEntries, validClassDivisions] = await Promise.all([
             listTimetableEntries(auth.userId),
+            listAllTimetableEntries(),
             getValidClassDivisionSet(),
         ]);
+
+        const otherTeachersEntries = allEntries.filter((e) => e.teacher_id !== auth.userId);
 
         const validation = validateTimetableCsv(csvText, {
             mode,
             existingEntries,
             validClassDivisions,
+            assignedSubject: auth.assignedSubject,
+            otherTeachersEntries,
         });
 
         if (previewOnly) {
@@ -74,8 +87,9 @@ export async function POST(request: NextRequest) {
             mode,
             rows: validation.validRows.map((r) => ({
                 day_of_week: r.day,
-                subject: r.subject,
-                subject_code: r.subjectCode,
+                subject_id: auth.assignedSubject!.id,
+                subject: auth.assignedSubject!.subjectName,
+                subject_code: auth.assignedSubject!.subjectCode,
                 class_name: r.className,
                 division: r.division,
                 start_time: r.startTime,

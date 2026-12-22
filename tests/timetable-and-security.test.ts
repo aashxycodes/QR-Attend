@@ -5,6 +5,8 @@ import {
     TIMETABLE_CSV_TEMPLATE,
     validateTimetableCsv,
     resolveScheduleForDate,
+    evaluateLectureAttendanceWindow,
+    institutionDateTimeToUtcDate,
     type TimetableEntryLike,
     type TimetableOverrideLike,
 } from '../src/lib/timetable';
@@ -38,7 +40,13 @@ import {
     distanceToConfidencePercent,
     createFaceProofToken,
 } from '../src/lib/faceAuth';
-import { computeStudentAttendanceFromData, type RegisteredStudent, type Session } from '../src/lib/db';
+import {
+    computeStudentAttendanceFromData,
+    computeTeacherHistoryFromData,
+    type Attendee,
+    type RegisteredStudent,
+    type Session,
+} from '../src/lib/db';
 
 process.env.JWT_SECRET = 'test-jwt-secret-for-unit-tests-123456';
 process.env.QR_SIGNING_SECRET = 'test-qr-secret-for-unit-tests-123456';
@@ -183,26 +191,31 @@ test('Weekly resolution sorts chronologically and applies date-wise overrides wi
         },
     ];
 
-    // Date with overrides (2026-12-21)
+    // Date with overrides (2026-12-21) in explicit Asia/Kolkata timezone
+    const istNow = institutionDateTimeToUtcDate('2026-12-21', '10:30', 'Asia/Kolkata')!;
     const modifiedDay = resolveScheduleForDate({
         dateStr: '2026-12-21',
         entries,
         overrides,
         sessions: [],
-        now: new Date(2026, 11, 21, 10, 30),
+        now: istNow,
+        timeZone: 'Asia/Kolkata',
     });
 
     assert.equal(modifiedDay.length, 3);
     assert.equal(modifiedDay[0].subject, 'Web Design');
     assert.equal(modifiedDay[0].lectureStatus, 'cancelled');
+    assert.equal(modifiedDay[0].attendanceWindow, 'cancelled');
     assert.equal(modifiedDay[1].subject, 'Project Lab');
     assert.equal(modifiedDay[1].isExtra, true);
     assert.equal(modifiedDay[1].lectureStatus, 'in_progress');
+    assert.equal(modifiedDay[1].attendanceWindow, 'active_window');
     assert.equal(modifiedDay[2].subject, 'C Programming');
     assert.equal(modifiedDay[2].startTime, '13:00');
     assert.equal(modifiedDay[2].room, 'Lab 3');
     assert.equal(modifiedDay[2].isRescheduled, true);
     assert.equal(modifiedDay[2].lectureStatus, 'upcoming');
+    assert.equal(modifiedDay[2].attendanceWindow, 'before_start');
 
     // Next Monday (2026-12-28) has untouched regular schedule
     const nextMonday = resolveScheduleForDate({
@@ -210,7 +223,8 @@ test('Weekly resolution sorts chronologically and applies date-wise overrides wi
         entries,
         overrides,
         sessions: [],
-        now: new Date(2026, 11, 21, 10, 30),
+        now: istNow,
+        timeZone: 'Asia/Kolkata',
     });
 
     assert.equal(nextMonday.length, 2);
@@ -407,4 +421,260 @@ test('Deep-learning 128-D face descriptor validation, strict thresholds, cosine 
     assert.equal(backendQr.verifyBiometricProofToken(faceProof, 'STU2026002', 'sess-face-1').valid, false);
     assert.equal(verifyBiometricProofToken(faceProof, 'STU2026002', 'sess-face-1').valid, false);
     assert.equal(backendQr.verifyBiometricProofToken(faceProof, 'STU2026001', 'sess-other').valid, false);
+});
+
+test('Time-based lecture attendance window enforces start/end boundaries across timezones', () => {
+    const beforeStart = institutionDateTimeToUtcDate('2026-12-22', '09:59', 'Asia/Kolkata')!;
+    const atStart = institutionDateTimeToUtcDate('2026-12-22', '10:00', 'Asia/Kolkata')!;
+    const midWindow = institutionDateTimeToUtcDate('2026-12-22', '10:45', 'Asia/Kolkata')!;
+    const atEnd = institutionDateTimeToUtcDate('2026-12-22', '11:00', 'Asia/Kolkata')!;
+
+    assert.equal(
+        evaluateLectureAttendanceWindow({
+            dateStr: '2026-12-22',
+            startTime: '10:00',
+            endTime: '11:00',
+            isCancelled: false,
+            now: beforeStart,
+            timeZone: 'Asia/Kolkata',
+        }),
+        'before_start'
+    );
+    assert.equal(
+        evaluateLectureAttendanceWindow({
+            dateStr: '2026-12-22',
+            startTime: '10:00',
+            endTime: '11:00',
+            isCancelled: false,
+            now: atStart,
+            timeZone: 'Asia/Kolkata',
+        }),
+        'active_window'
+    );
+    assert.equal(
+        evaluateLectureAttendanceWindow({
+            dateStr: '2026-12-22',
+            startTime: '10:00',
+            endTime: '11:00',
+            isCancelled: false,
+            now: midWindow,
+            timeZone: 'Asia/Kolkata',
+        }),
+        'active_window'
+    );
+    assert.equal(
+        evaluateLectureAttendanceWindow({
+            dateStr: '2026-12-22',
+            startTime: '10:00',
+            endTime: '11:00',
+            isCancelled: false,
+            now: atEnd,
+            timeZone: 'Asia/Kolkata',
+        }),
+        'ended'
+    );
+    assert.equal(
+        evaluateLectureAttendanceWindow({
+            dateStr: '2026-12-22',
+            startTime: '10:00',
+            endTime: '11:00',
+            isCancelled: true,
+            now: midWindow,
+            timeZone: 'Asia/Kolkata',
+        }),
+        'cancelled'
+    );
+});
+
+test('Single-subject CSV validation rejects other subjects and cross-teacher class/division overlaps', () => {
+    const csv = [
+        'day,subject,class,division,startTime,endTime,room,subjectCode',
+        'Monday,Mathematics,TY,A,09:00,10:00,204,MATH101',
+        'Monday,Physics,TY,A,10:00,11:00,205,PHY101',
+        'Monday,Mathematics,TY,A,11:00,12:00,206,MATH101',
+    ].join('\n');
+
+    const otherTeachersEntries: TimetableEntryLike[] = [
+        {
+            id: 'other-1',
+            day_of_week: 'Monday',
+            subject: 'Physics',
+            subject_code: 'PHY101',
+            class_name: 'TY',
+            division: 'A',
+            start_time: '11:30',
+            end_time: '12:30',
+            room: '102',
+        },
+    ];
+
+    const res = validateTimetableCsv(csv, {
+        mode: 'replace',
+        validClassDivisions: new Set(['ty::a']),
+        assignedSubject: {
+            id: 'subj-math',
+            subjectName: 'Mathematics',
+            subjectCode: 'MATH101',
+        },
+        otherTeachersEntries,
+    });
+
+    assert.equal(res.validRows.length, 1);
+    assert.equal(res.invalidCount, 2);
+    assert.ok(res.rows[1].errors.some((e) => e.includes('assigned subject')));
+    assert.equal(res.rows[2].isOverlap, true);
+    assert.ok(res.rows[2].errors.some((e) => e.includes('another teacher')));
+});
+
+test('Teacher attendance history calculates percentages from finalized sessions only and filters by Class/Division/Date', () => {
+    const students: RegisteredStudent[] = [
+        {
+            id: 'r1',
+            student_id: 'STU001',
+            full_name: 'Aarav',
+            class_name: 'TY',
+            division: 'A',
+            department: 'CS',
+            course: 'BSc',
+            created_at: '2026-01-01T00:00:00.000Z',
+        },
+        {
+            id: 'r2',
+            student_id: 'STU002',
+            full_name: 'Diya',
+            class_name: 'TY',
+            division: 'A',
+            department: 'CS',
+            course: 'BSc',
+            created_at: '2026-01-01T00:00:00.000Z',
+        },
+        {
+            id: 'r3',
+            student_id: 'STU003',
+            full_name: 'Kabir',
+            class_name: 'TY',
+            division: 'B',
+            department: 'CS',
+            course: 'BSc',
+            created_at: '2026-01-01T00:00:00.000Z',
+        },
+    ];
+
+    const sessions: Session[] = [
+        {
+            id: 'sess-closed-1',
+            title: 'Mathematics (MATH101) · TY A',
+            subject: 'Mathematics',
+            subject_code: 'MATH101',
+            description: '',
+            target_class: 'TY',
+            target_division: 'A',
+            lecture_date: '2026-12-20',
+            start_time: '10:00',
+            end_time: '11:00',
+            creator_id: 't1',
+            status: 'closed',
+            expires_at: '2026-12-20T05:30:00.000Z',
+            created_at: '2026-12-20T04:30:00.000Z',
+        },
+        {
+            id: 'sess-closed-2',
+            title: 'Mathematics (MATH101) · TY A',
+            subject: 'Mathematics',
+            subject_code: 'MATH101',
+            description: '',
+            target_class: 'TY',
+            target_division: 'A',
+            lecture_date: '2026-12-21',
+            start_time: '10:00',
+            end_time: '11:00',
+            creator_id: 't1',
+            status: 'closed',
+            expires_at: '2026-12-21T05:30:00.000Z',
+            created_at: '2026-12-21T04:30:00.000Z',
+        },
+        {
+            // Active (not yet finalized) must NOT distort finalized percentage
+            id: 'sess-active-3',
+            title: 'Mathematics (MATH101) · TY A',
+            subject: 'Mathematics',
+            subject_code: 'MATH101',
+            description: '',
+            target_class: 'TY',
+            target_division: 'A',
+            lecture_date: '2026-12-22',
+            start_time: '10:00',
+            end_time: '11:00',
+            creator_id: 't1',
+            status: 'active',
+            expires_at: '2099-12-22T05:30:00.000Z',
+            created_at: '2026-12-22T04:30:00.000Z',
+        },
+        {
+            // Cancelled session must NOT count
+            id: 'sess-cancelled',
+            title: 'Mathematics (MATH101) · TY A',
+            subject: 'Mathematics',
+            subject_code: 'MATH101',
+            description: '',
+            target_class: 'TY',
+            target_division: 'A',
+            lecture_date: '2026-12-19',
+            creator_id: 't1',
+            status: 'cancelled',
+            expires_at: null,
+            created_at: '2026-12-19T04:30:00.000Z',
+        },
+    ];
+
+    const attendees: Attendee[] = [
+        { id: 'a1', session_id: 'sess-closed-1', student_id: 'STU001', student_name: 'Aarav', status: 'present', marked_at: '2026-12-20T04:35:00.000Z' },
+        // Duplicate record for STU001 in sess-closed-1 should be deduplicated
+        { id: 'a1-dup', session_id: 'sess-closed-1', student_id: 'STU001', student_name: 'Aarav', status: 'present', marked_at: '2026-12-20T04:36:00.000Z' },
+        { id: 'a2', session_id: 'sess-closed-1', student_id: 'STU002', student_name: 'Diya', status: 'absent', marked_at: '2026-12-20T05:30:00.000Z' },
+        { id: 'a3', session_id: 'sess-closed-2', student_id: 'STU001', student_name: 'Aarav', status: 'present', marked_at: '2026-12-21T04:35:00.000Z' },
+        { id: 'a4', session_id: 'sess-closed-2', student_id: 'STU002', student_name: 'Diya', status: 'present', marked_at: '2026-12-21T04:36:00.000Z' },
+    ];
+
+    const tyABundle = computeTeacherHistoryFromData({
+        sessions,
+        attendees,
+        students,
+        filters: { className: 'TY', division: 'A' },
+        now: new Date('2026-12-22T04:40:00.000Z'),
+    });
+
+    assert.equal(tyABundle.studentStats.length, 2);
+    assert.equal(tyABundle.studentStats[0].studentId, 'STU001');
+    assert.equal(tyABundle.studentStats[0].validSessionsCount, 2);
+    assert.equal(tyABundle.studentStats[0].presentCount, 2);
+    assert.equal(tyABundle.studentStats[0].attendancePercentage, 100);
+
+    assert.equal(tyABundle.studentStats[1].studentId, 'STU002');
+    assert.equal(tyABundle.studentStats[1].validSessionsCount, 2);
+    assert.equal(tyABundle.studentStats[1].presentCount, 1);
+    assert.equal(tyABundle.studentStats[1].attendancePercentage, 50);
+
+    // Date filter narrows valid sessions & percentages cleanly
+    const singleDateBundle = computeTeacherHistoryFromData({
+        sessions,
+        attendees,
+        students,
+        filters: { className: 'TY', division: 'A', date: '2026-12-20' },
+        now: new Date('2026-12-22T04:40:00.000Z'),
+    });
+    assert.equal(singleDateBundle.sessions.length, 1);
+    assert.equal(singleDateBundle.studentStats[1].attendancePercentage, 0);
+
+    // Different division with zero sessions has 0 valid sessions
+    const tyBBundle = computeTeacherHistoryFromData({
+        sessions,
+        attendees,
+        students,
+        filters: { className: 'TY', division: 'B' },
+        now: new Date('2026-12-22T04:40:00.000Z'),
+    });
+    assert.equal(tyBBundle.studentStats.length, 1);
+    assert.equal(tyBBundle.studentStats[0].validSessionsCount, 0);
+    assert.equal(tyBBundle.studentStats[0].attendancePercentage, 0);
 });

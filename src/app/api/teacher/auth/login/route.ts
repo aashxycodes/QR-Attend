@@ -62,6 +62,13 @@ export async function POST(request: NextRequest) {
                 teacherId: teacher.teacher_id,
                 fullName: teacher.name,
                 email: teacher.email,
+                assignedSubject: teacher.assigned_subject
+                    ? {
+                        id: teacher.assigned_subject.id,
+                        subjectName: teacher.assigned_subject.subject_name,
+                        subjectCode: teacher.assigned_subject.subject_code,
+                    }
+                    : null,
                 department: teacher.department || '',
                 phone: teacher.phone || '',
                 institution: teacher.institution || '',

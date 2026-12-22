@@ -9,7 +9,9 @@ import {
     AlertTriangle,
     ArrowRight,
     FileText,
+    BookOpen,
 } from '@/app/components/Icons';
+import { useTeacherPortal } from '../layout';
 import { TIMETABLE_CSV_TEMPLATE, type ValidatedTimetableRow } from '@/lib/timetable';
 
 interface PreviewSummary {
@@ -20,6 +22,16 @@ interface PreviewSummary {
 }
 
 export default function UploadTimetablePage() {
+    const { teacher } = useTeacherPortal();
+    const assigned = teacher?.assignedSubject || null;
+
+    const assignedTemplate = assigned
+        ? [
+            'day,subject,class,division,startTime,endTime,room,subjectCode',
+            `Monday,${assigned.subjectName},TY,A,09:00,10:00,Room 101,${assigned.subjectCode}`,
+            `Tuesday,${assigned.subjectName},TY,B,10:00,11:00,Room 102,${assigned.subjectCode}`,
+        ].join('\n')
+        : TIMETABLE_CSV_TEMPLATE;
     const [csvText, setCsvText] = useState('');
     const [fileName, setFileName] = useState('');
     const [mode, setMode] = useState<'append' | 'replace'>('append');
@@ -34,7 +46,7 @@ export default function UploadTimetablePage() {
     const [successMsg, setSuccessMsg] = useState('');
 
     const handleDownloadTemplate = () => {
-        const blob = new Blob([TIMETABLE_CSV_TEMPLATE], { type: 'text/csv;charset=utf-8;' });
+        const blob = new Blob([assignedTemplate], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
         a.href = url;
@@ -139,12 +151,37 @@ export default function UploadTimetablePage() {
                     <p className="dashboard-user-meta">
                         Import your weekly lecture schedule from CSV with automatic validation &amp; overlap checks
                     </p>
+                    {assigned && (
+                        <div style={{ marginTop: 8 }}>
+                            <span style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                fontSize: '0.78rem',
+                                fontWeight: 600,
+                                padding: '3px 10px',
+                                borderRadius: 9999,
+                                background: 'var(--accent-primary-muted)',
+                                color: 'var(--accent-primary)',
+                            }}>
+                                <BookOpen size={13} />
+                                Assigned Subject (Required for all rows): {assigned.subjectName} ({assigned.subjectCode})
+                            </span>
+                        </div>
+                    )}
                 </div>
                 <button type="button" className="btn btn-secondary" onClick={handleDownloadTemplate}>
                     <Download size={16} />
                     Download CSV Template
                 </button>
             </div>
+
+            {!assigned && (
+                <div className="alert alert-error">
+                    <span className="alert-icon"><AlertTriangle size={16} /></span>
+                    No subject is assigned to your teacher account. Contact your administrator before importing a timetable.
+                </div>
+            )}
 
             {error && (
                 <div className="alert alert-error">
@@ -219,7 +256,7 @@ export default function UploadTimetablePage() {
                         className="input"
                         rows={6}
                         style={{ fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}
-                        placeholder={TIMETABLE_CSV_TEMPLATE}
+                        placeholder={assignedTemplate}
                         value={csvText}
                         onChange={(e) => setCsvText(e.target.value)}
                     />

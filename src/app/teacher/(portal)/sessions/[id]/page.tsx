@@ -21,6 +21,7 @@ interface SessionDetail {
     id: string;
     title: string;
     subject?: string;
+    subject_code?: string;
     description: string;
     target_class?: string;
     target_division?: string;
@@ -29,6 +30,8 @@ interface SessionDetail {
     end_time?: string;
     room?: string;
     status: string;
+    opened_at?: string | null;
+    closed_at?: string | null;
     expires_at: string | null;
     created_at: string;
 }
@@ -38,6 +41,7 @@ interface Attendee {
     student_name: string;
     student_id: string;
     status?: string;
+    verification_method?: string;
     marked_at: string;
 }
 
@@ -64,6 +68,8 @@ export default function TeacherLectureSessionPage() {
     const [qrToken, setQrToken] = useState('');
     const [qrCountdown, setQrCountdown] = useState(30);
     const [copied, setCopied] = useState(false);
+    const [serverOffsetMs, setServerOffsetMs] = useState(0);
+    const [remainingEndLabel, setRemainingEndLabel] = useState('');
 
     const [showCloseConfirm, setShowCloseConfirm] = useState(false);
     const [closing, setClosing] = useState(false);
@@ -95,6 +101,9 @@ export default function TeacherLectureSessionPage() {
             setSession(data.session);
             setAttendees(data.attendees || []);
             setExpectedStudents(data.expectedStudents || []);
+            if (data.serverNowIso) {
+                setServerOffsetMs(new Date(data.serverNowIso).getTime() - Date.now());
+            }
         } catch {
             setError('Failed to load session.');
         } finally {
@@ -162,6 +171,9 @@ export default function TeacherLectureSessionPage() {
                     if (Array.isArray(payload.attendees)) {
                         setAttendees(payload.attendees);
                     }
+                    if (payload.status && payload.status !== 'active') {
+                        fetchSession();
+                    }
                 } catch { /* ignore */ }
             };
         } catch { /* ignore */ }
@@ -172,6 +184,34 @@ export default function TeacherLectureSessionPage() {
             clearInterval(poll);
         };
     }, [sessionId, Boolean(session), fetchSession]);
+
+    useEffect(() => {
+        if (!session || session.status !== 'active' || !session.expires_at) {
+            setRemainingEndLabel('');
+            return;
+        }
+        const expiresAtMs = new Date(session.expires_at).getTime();
+        let triggeredCloseFetch = false;
+
+        const updateRemaining = () => {
+            const diffSec = Math.max(0, Math.ceil((expiresAtMs - (Date.now() + serverOffsetMs)) / 1000));
+            if (diffSec <= 0) {
+                setRemainingEndLabel('Closing session...');
+                if (!triggeredCloseFetch) {
+                    triggeredCloseFetch = true;
+                    fetchSession();
+                }
+                return;
+            }
+            const mins = Math.floor(diffSec / 60);
+            const secs = diffSec % 60;
+            setRemainingEndLabel(`${mins}m ${String(secs).padStart(2, '0')}s`);
+        };
+
+        updateRemaining();
+        const timer = setInterval(updateRemaining, 1000);
+        return () => clearInterval(timer);
+    }, [session?.status, session?.expires_at, serverOffsetMs, fetchSession]);
 
     const handleCopy = () => {
         navigator.clipboard.writeText(attendLink);
@@ -269,8 +309,8 @@ export default function TeacherLectureSessionPage() {
                     <h1 style={{ fontSize: '1.5rem', fontWeight: 700, letterSpacing: '-0.02em' }}>{session.title}</h1>
                     <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6, alignItems: 'center' }}>
                         {session.subject && (
-                            <span style={{ color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)', fontSize: '0.82rem' }}>
-                                {session.subject}
+                            <span style={{ color: 'var(--accent-primary)', fontFamily: 'var(--font-mono)', fontSize: '0.82rem', fontWeight: 600 }}>
+                                {session.subject}{session.subject_code ? ` (${session.subject_code})` : ''}
                             </span>
                         )}
                         {(session.target_class || session.target_division) && (
@@ -289,6 +329,18 @@ export default function TeacherLectureSessionPage() {
                             <span className="status-dot" />
                             {session.status}
                         </span>
+                        {session.status === 'active' && remainingEndLabel && (
+                            <span style={{
+                                fontSize: '0.75rem',
+                                fontFamily: 'var(--font-mono)',
+                                padding: '2px 8px',
+                                borderRadius: 9999,
+                                background: 'var(--accent-primary-muted)',
+                                color: 'var(--accent-primary)',
+                            }}>
+                                Auto-closes in {remainingEndLabel}
+                            </span>
+                        )}
                     </div>
                     {session.description && (
                         <p style={{ color: 'var(--text-secondary)', marginTop: 6, fontSize: '0.88rem' }}>{session.description}</p>
@@ -426,7 +478,12 @@ export default function TeacherLectureSessionPage() {
                                             <span className="attendee-name">{a.student_name}</span>
                                             <span className="attendee-id">{a.student_id}</span>
                                         </div>
-                                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                                            {a.verification_method && (
+                                                <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)', fontFamily: 'var(--font-mono)' }}>
+                                                    {a.verification_method}
+                                                </span>
+                                            )}
                                             <span className={`status-badge ${st}`}>{st}</span>
                                             <span className="attendee-time">
                                                 {new Date(a.marked_at).toLocaleTimeString()}

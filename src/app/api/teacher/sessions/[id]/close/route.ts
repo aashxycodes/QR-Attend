@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
 import { getAuthTeacher } from '@/lib/auth';
 import {
+    finalizeSessionIfEnded,
     getAttendeesBySession,
     getSessionById,
     getStudentsMatchingSession,
@@ -20,11 +21,11 @@ export async function POST(
     }
 
     const { id } = await params;
-    const session = await getSessionById(id);
-    if (!session) {
+    const rawSession = await getSessionById(id);
+    if (!rawSession) {
         return NextResponse.json({ error: 'Session not found.' }, { status: 404 });
     }
-    if (session.creator_id !== auth.userId) {
+    if (rawSession.creator_id !== auth.userId) {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 
@@ -37,9 +38,15 @@ export async function POST(
             );
         }
 
+        const session = await finalizeSessionIfEnded(rawSession, () => uuid());
+
         let newlyMarkedAbsent = 0;
         if (session.status !== 'closed') {
-            newlyMarkedAbsent = await markRemainingClassStudentsAbsent(session, () => uuid());
+            newlyMarkedAbsent = await markRemainingClassStudentsAbsent(
+                session,
+                () => uuid(),
+                'Teacher/Admin Manual'
+            );
             await updateSessionStatus(session.id, 'closed');
         }
 

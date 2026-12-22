@@ -4,37 +4,42 @@ import { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
     Clock,
-    QrCode,
     Plus,
     Edit,
     XCircle,
     RotateCcw,
     AlertTriangle,
     CircleCheck,
+    BookOpen,
 } from '@/app/components/Icons';
+import { useTeacherPortal } from '../layout';
+import LectureActionButton from '../../components/LectureActionButton';
+import LectureOverrideModal, { type OverrideModalState } from '../../components/LectureOverrideModal';
 import { formatLocalDateYYYYMMDD, type ResolvedLecture } from '@/lib/timetable';
 
 export default function TodaysClassesPage() {
     const router = useRouter();
+    const { teacher } = useTeacherPortal();
+
     const [selectedDate, setSelectedDate] = useState(() => formatLocalDateYYYYMMDD(new Date()));
     const [selectedDay, setSelectedDay] = useState('');
     const [lectures, setLectures] = useState<ResolvedLecture[]>([]);
+    const [assignedSubject, setAssignedSubject] = useState<{
+        id: string;
+        subjectName: string;
+        subjectCode: string;
+    } | null>(null);
+    const [classOptions, setClassOptions] = useState<string[]>([]);
+    const [divisionOptions, setDivisionOptions] = useState<string[]>([]);
+    const [institutionTimezone, setInstitutionTimezone] = useState<string | undefined>(undefined);
+    const [serverOffsetMs, setServerOffsetMs] = useState(0);
+    const [tickNow, setTickNow] = useState(() => new Date());
+
     const [loading, setLoading] = useState(true);
     const [startingKey, setStartingKey] = useState<string | null>(null);
     const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
 
-    const [overrideModal, setOverrideModal] = useState<{
-        mode: 'extra' | 'reschedule' | 'cancel';
-        timetableEntryId?: string | null;
-        subject: string;
-        subjectCode: string;
-        className: string;
-        division: string;
-        startTime: string;
-        endTime: string;
-        room: string;
-        notes: string;
-    } | null>(null);
+    const [overrideModal, setOverrideModal] = useState<OverrideModalState | null>(null);
     const [savingOverride, setSavingOverride] = useState(false);
 
     const showToast = (type: 'success' | 'error', message: string) => {
@@ -55,6 +60,13 @@ export default function TodaysClassesPage() {
             const json = await res.json();
             setLectures(json.todayLectures || []);
             setSelectedDay(json.selectedDay || '');
+            setAssignedSubject(json.assignedSubject || null);
+            setClassOptions(json.registryOptions?.classes || []);
+            setDivisionOptions(json.registryOptions?.divisions || []);
+            if (json.institutionTimezone) setInstitutionTimezone(json.institutionTimezone);
+            if (json.serverNowIso) {
+                setServerOffsetMs(new Date(json.serverNowIso).getTime() - Date.now());
+            }
         } finally {
             setLoading(false);
         }
@@ -63,6 +75,14 @@ export default function TodaysClassesPage() {
     useEffect(() => {
         fetchDateSchedule(selectedDate);
     }, [selectedDate, fetchDateSchedule]);
+
+    useEffect(() => {
+        const timer = setInterval(() => {
+            setTickNow(new Date(Date.now() + serverOffsetMs));
+        }, 15000);
+        setTickNow(new Date(Date.now() + serverOffsetMs));
+        return () => clearInterval(timer);
+    }, [serverOffsetMs]);
 
     const handleTakeAttendance = async (lecture: ResolvedLecture) => {
         if (lecture.sessionId) {
@@ -83,6 +103,7 @@ export default function TodaysClassesPage() {
             const json = await res.json();
             if (!res.ok) {
                 showToast('error', json.error || 'Could not start attendance session.');
+                fetchDateSchedule(selectedDate);
                 return;
             }
             router.push(`/teacher/sessions/${json.session.id}`);
@@ -101,10 +122,8 @@ export default function TodaysClassesPage() {
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({
                     action: overrideModal.mode,
-                    overrideDate: selectedDate,
+                    overrideDate: overrideModal.date,
                     timetableEntryId: overrideModal.timetableEntryId,
-                    subject: overrideModal.subject,
-                    subjectCode: overrideModal.subjectCode,
                     className: overrideModal.className,
                     division: overrideModal.division,
                     startTime: overrideModal.startTime,
@@ -118,7 +137,7 @@ export default function TodaysClassesPage() {
                 showToast('error', json.error || 'Could not save modification.');
                 return;
             }
-            showToast('success', `Saved modification for ${selectedDate}.`);
+            showToast('success', `Saved lecture for ${overrideModal.date}.`);
             setOverrideModal(null);
             fetchDateSchedule(selectedDate);
         } finally {
@@ -136,14 +155,34 @@ export default function TodaysClassesPage() {
         }
     };
 
+    const effectiveAssigned = assignedSubject ?? teacher?.assignedSubject ?? null;
+
     return (
         <div style={{ maxWidth: 1120, margin: '0 auto' }}>
             <div className="dashboard-header" style={{ marginBottom: 24 }}>
                 <div>
                     <h1>Today&apos;s Classes</h1>
-                    <p className="dashboard-user-meta">
-                        {selectedDate} {selectedDay ? `(${selectedDay})` : ''} · Launch QR attendance or modify a single date
-                    </p>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap', marginTop: 4 }}>
+                        <p className="dashboard-user-meta" style={{ margin: 0 }}>
+                            {selectedDate} {selectedDay ? `(${selectedDay})` : ''} · Time-enforced QR attendance
+                        </p>
+                        {effectiveAssigned && (
+                            <span style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                                fontSize: '0.76rem',
+                                fontWeight: 600,
+                                padding: '2px 9px',
+                                borderRadius: 9999,
+                                background: 'var(--accent-primary-muted)',
+                                color: 'var(--accent-primary)',
+                            }}>
+                                <BookOpen size={12} />
+                                {effectiveAssigned.subjectName} ({effectiveAssigned.subjectCode})
+                            </span>
+                        )}
+                    </div>
                 </div>
                 <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
                     <input
@@ -156,20 +195,22 @@ export default function TodaysClassesPage() {
                     <button
                         type="button"
                         className="btn btn-secondary btn-sm"
-                        onClick={() => setSelectedDate(formatLocalDateYYYYMMDD(new Date()))}
+                        onClick={() => setSelectedDate(formatLocalDateYYYYMMDD(new Date(), institutionTimezone))}
                     >
                         Today
                     </button>
                     <button
                         type="button"
                         className="btn btn-primary"
+                        disabled={!effectiveAssigned}
                         onClick={() =>
                             setOverrideModal({
                                 mode: 'extra',
-                                subject: '',
-                                subjectCode: '',
-                                className: '',
-                                division: '',
+                                date: selectedDate,
+                                subject: effectiveAssigned?.subjectName || '',
+                                subjectCode: effectiveAssigned?.subjectCode || '',
+                                className: classOptions[0] || '',
+                                division: divisionOptions[0] || '',
                                 startTime: '09:00',
                                 endTime: '10:00',
                                 room: '',
@@ -182,6 +223,13 @@ export default function TodaysClassesPage() {
                     </button>
                 </div>
             </div>
+
+            {!effectiveAssigned && !loading && (
+                <div className="alert alert-error mb-32">
+                    <span className="alert-icon"><AlertTriangle size={16} /></span>
+                    No subject is assigned to your account. Ask your administrator to assign a subject before creating lectures or opening attendance.
+                </div>
+            )}
 
             {loading ? (
                 <div className="loading-container">
@@ -200,7 +248,10 @@ export default function TodaysClassesPage() {
                         <div key={lecture.occurrenceKey} className="session-row">
                             <div className="session-row-main">
                                 <div className="session-row-title-line">
-                                    <span className="session-row-title">{lecture.subject}</span>
+                                    <span className="session-row-title">
+                                        {lecture.subject}
+                                        {lecture.subjectCode ? ` (${lecture.subjectCode})` : ''}
+                                    </span>
                                     <span style={{
                                         fontSize: '0.72rem',
                                         fontFamily: 'var(--font-mono)',
@@ -227,31 +278,23 @@ export default function TodaysClassesPage() {
                                 </div>
                                 <p className="session-row-desc">
                                     {lecture.startTime} – {lecture.endTime}
-                                    {lecture.room ? ` · ${lecture.room}` : ''}
+                                    {lecture.room ? ` · Room ${lecture.room}` : ''}
                                     {lecture.notes ? ` · ${lecture.notes}` : ''}
                                 </p>
                             </div>
 
                             <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                                {!lecture.isCancelled && (
-                                    <button
-                                        type="button"
-                                        className={`btn btn-sm ${lecture.attendanceStatus === 'closed' ? 'btn-secondary' : 'btn-primary'}`}
-                                        onClick={() => handleTakeAttendance(lecture)}
-                                        disabled={startingKey === lecture.occurrenceKey}
-                                    >
-                                        <QrCode size={14} />
-                                        {startingKey === lecture.occurrenceKey
-                                            ? 'Starting...'
-                                            : lecture.attendanceStatus === 'active'
-                                                ? 'Open Live QR'
-                                                : lecture.attendanceStatus === 'closed'
-                                                    ? 'View Report'
-                                                    : 'Take Attendance'}
-                                    </button>
-                                )}
+                                <LectureActionButton
+                                    lecture={lecture}
+                                    now={tickNow}
+                                    timeZone={institutionTimezone}
+                                    startingKey={startingKey}
+                                    hasAssignedSubject={Boolean(effectiveAssigned)}
+                                    onAction={handleTakeAttendance}
+                                    compact
+                                />
 
-                                {lecture.timetableEntryId && !lecture.isCancelled && (
+                                {lecture.timetableEntryId && !lecture.isCancelled && !lecture.sessionId && (
                                     <>
                                         <button
                                             type="button"
@@ -259,9 +302,10 @@ export default function TodaysClassesPage() {
                                             onClick={() =>
                                                 setOverrideModal({
                                                     mode: 'reschedule',
+                                                    date: selectedDate,
                                                     timetableEntryId: lecture.timetableEntryId,
-                                                    subject: lecture.subject,
-                                                    subjectCode: lecture.subjectCode,
+                                                    subject: effectiveAssigned?.subjectName || lecture.subject,
+                                                    subjectCode: effectiveAssigned?.subjectCode || lecture.subjectCode,
                                                     className: lecture.className,
                                                     division: lecture.division,
                                                     startTime: lecture.startTime,
@@ -280,6 +324,7 @@ export default function TodaysClassesPage() {
                                             onClick={() =>
                                                 setOverrideModal({
                                                     mode: 'cancel',
+                                                    date: selectedDate,
                                                     timetableEntryId: lecture.timetableEntryId,
                                                     subject: lecture.subject,
                                                     subjectCode: lecture.subjectCode,
@@ -298,7 +343,7 @@ export default function TodaysClassesPage() {
                                     </>
                                 )}
 
-                                {lecture.timetableOverrideId && (
+                                {lecture.timetableOverrideId && !lecture.sessionId && (
                                     <button
                                         type="button"
                                         className="btn btn-secondary btn-sm"
@@ -314,124 +359,17 @@ export default function TodaysClassesPage() {
                 </div>
             )}
 
-            {overrideModal && (
-                <div className="modal-overlay" onClick={(e) => { if (e.target === e.currentTarget) setOverrideModal(null); }}>
-                    <div className="modal" style={{ maxWidth: 500 }}>
-                        <h2>
-                            {overrideModal.mode === 'extra'
-                                ? `Add Extra Lecture (${selectedDate})`
-                                : overrideModal.mode === 'cancel'
-                                    ? `Cancel Lecture (${selectedDate})`
-                                    : `Reschedule Lecture (${selectedDate})`}
-                        </h2>
-                        <form onSubmit={handleSaveOverride}>
-                            {overrideModal.mode === 'cancel' ? (
-                                <p style={{ fontSize: '0.88rem', color: 'var(--text-secondary)' }}>
-                                    Cancel <strong>{overrideModal.subject}</strong> on <strong>{selectedDate}</strong> only. Your weekly schedule and past attendance records remain intact.
-                                </p>
-                            ) : (
-                                <>
-                                    <div className="profile-form-row">
-                                        <div className="input-group" style={{ marginTop: 0 }}>
-                                            <label htmlFor="td-subj">Subject</label>
-                                            <input
-                                                id="td-subj"
-                                                className="input"
-                                                value={overrideModal.subject}
-                                                onChange={(e) => setOverrideModal({ ...overrideModal, subject: e.target.value })}
-                                                required
-                                            />
-                                        </div>
-                                        <div className="input-group" style={{ marginTop: 0 }}>
-                                            <label htmlFor="td-code">Subject Code</label>
-                                            <input
-                                                id="td-code"
-                                                className="input"
-                                                value={overrideModal.subjectCode}
-                                                onChange={(e) => setOverrideModal({ ...overrideModal, subjectCode: e.target.value })}
-                                            />
-                                        </div>
-                                    </div>
-                                    <div className="profile-form-row" style={{ marginTop: 12 }}>
-                                        <div className="input-group" style={{ marginTop: 0 }}>
-                                            <label htmlFor="td-class">Class</label>
-                                            <input
-                                                id="td-class"
-                                                className="input"
-                                                value={overrideModal.className}
-                                                onChange={(e) => setOverrideModal({ ...overrideModal, className: e.target.value })}
-                                                required
-                                            />
-                                        </div>
-                                        <div className="input-group" style={{ marginTop: 0 }}>
-                                            <label htmlFor="td-div">Division</label>
-                                            <input
-                                                id="td-div"
-                                                className="input"
-                                                value={overrideModal.division}
-                                                onChange={(e) => setOverrideModal({ ...overrideModal, division: e.target.value })}
-                                                required
-                                            />
-                                        </div>
-                                    </div>
-                                    <div className="profile-form-row" style={{ marginTop: 12 }}>
-                                        <div className="input-group" style={{ marginTop: 0 }}>
-                                            <label htmlFor="td-start">Start Time</label>
-                                            <input
-                                                id="td-start"
-                                                type="time"
-                                                className="input"
-                                                value={overrideModal.startTime}
-                                                onChange={(e) => setOverrideModal({ ...overrideModal, startTime: e.target.value })}
-                                                required
-                                            />
-                                        </div>
-                                        <div className="input-group" style={{ marginTop: 0 }}>
-                                            <label htmlFor="td-end">End Time</label>
-                                            <input
-                                                id="td-end"
-                                                type="time"
-                                                className="input"
-                                                value={overrideModal.endTime}
-                                                onChange={(e) => setOverrideModal({ ...overrideModal, endTime: e.target.value })}
-                                                required
-                                            />
-                                        </div>
-                                    </div>
-                                    <div className="input-group">
-                                        <label htmlFor="td-room">Room</label>
-                                        <input
-                                            id="td-room"
-                                            className="input"
-                                            value={overrideModal.room}
-                                            onChange={(e) => setOverrideModal({ ...overrideModal, room: e.target.value })}
-                                        />
-                                    </div>
-                                </>
-                            )}
-
-                            <div className="input-group">
-                                <label htmlFor="td-notes">Notes (optional)</label>
-                                <input
-                                    id="td-notes"
-                                    className="input"
-                                    value={overrideModal.notes}
-                                    onChange={(e) => setOverrideModal({ ...overrideModal, notes: e.target.value })}
-                                />
-                            </div>
-
-                            <div className="modal-actions">
-                                <button type="button" className="btn btn-secondary" onClick={() => setOverrideModal(null)}>
-                                    Cancel
-                                </button>
-                                <button type="submit" className="btn btn-primary" disabled={savingOverride}>
-                                    {savingOverride ? 'Saving...' : 'Save Modification'}
-                                </button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            )}
+            <LectureOverrideModal
+                modal={overrideModal}
+                assignedSubject={effectiveAssigned}
+                classOptions={classOptions}
+                divisionOptions={divisionOptions}
+                showDateInput={false}
+                saving={savingOverride}
+                onChange={setOverrideModal}
+                onClose={() => setOverrideModal(null)}
+                onSubmit={handleSaveOverride}
+            />
 
             {toast && (
                 <div className={`toast ${toast.type === 'success' ? 'toast-success' : 'toast-error'}`}>
