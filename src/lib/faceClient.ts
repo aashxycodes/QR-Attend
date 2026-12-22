@@ -119,11 +119,25 @@ export async function analyzeFaceFrame(
     };
 }
 
+export function isValidClientDescriptor(vector: number[]): boolean {
+    if (!Array.isArray(vector) || vector.length !== 128) return false;
+    let normSq = 0;
+    for (const val of vector) {
+        if (typeof val !== 'number' || !Number.isFinite(val) || Math.abs(val) > 5) {
+            return false;
+        }
+        normSq += val * val;
+    }
+    return Math.sqrt(normSq) >= 0.1;
+}
+
 export function averageDescriptors(vectors: number[][]): number[] {
     if (vectors.length === 0) return [];
     const dim = vectors[0].length;
+    if (dim !== 128) return [];
     const avg = new Array<number>(dim).fill(0);
     for (const vec of vectors) {
+        if (!isValidClientDescriptor(vec)) return [];
         for (let i = 0; i < dim; i++) {
             avg[i] += vec[i];
         }
@@ -131,7 +145,7 @@ export function averageDescriptors(vectors: number[][]): number[] {
     for (let i = 0; i < dim; i++) {
         avg[i] /= vectors.length;
     }
-    return avg;
+    return isValidClientDescriptor(avg) ? avg : [];
 }
 
 export function areDescriptorsConsistent(vectors: number[][], maxSpread = 0.26): boolean {

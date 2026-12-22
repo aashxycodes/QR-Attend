@@ -34,6 +34,8 @@ import {
     FACE_MATCH_THRESHOLD,
     MIN_COSINE_SIMILARITY,
     DUPLICATE_FACE_THRESHOLD,
+    DUPLICATE_MIN_COSINE_SIMILARITY,
+    isDuplicateFaceMatch,
     validateFaceDescriptor,
     euclideanDistance,
     cosineSimilarity,
@@ -400,7 +402,27 @@ test('Deep-learning 128-D face descriptor validation, strict thresholds, cosine 
     assert.ok(diffDist > FACE_MATCH_THRESHOLD);
     assert.ok(diffSim < MIN_COSINE_SIMILARITY);
     assert.ok(sameDist < DUPLICATE_FACE_THRESHOLD);
+    assert.ok(DUPLICATE_MIN_COSINE_SIMILARITY >= 0.88);
     assert.ok(distanceToConfidencePercent(sameDist) >= 85);
+
+    // Duplicate-face anti-proxy check:
+    // 1. Same physical person across two accounts IS detected as duplicate
+    assert.equal(isDuplicateFaceMatch(enrolled, samePersonLive), true);
+    // 2. Two different students whose cosine similarity happens to be ~0.85 but Euclidean distance >= 0.45
+    //    must NOT be falsely rejected (regression test for previous `|| sim > 0.84` bug)
+    const distinctStudentWithHighCosine = enrolled.map((v, i) => v + (i % 2 === 0 ? 0.055 : -0.055));
+    const distinctDist = euclideanDistance(enrolled, distinctStudentWithHighCosine);
+    const distinctSim = cosineSimilarity(enrolled, distinctStudentWithHighCosine);
+    assert.ok(distinctDist > 0.55);
+    assert.ok(distinctSim > 0.84);
+    assert.equal(isDuplicateFaceMatch(enrolled, distinctStudentWithHighCosine), false);
+    // 3. Borderline lookalike / different person is NOT falsely blocked from registering
+    assert.equal(isDuplicateFaceMatch(enrolled, borderlineOtherPerson), false);
+    assert.equal(isDuplicateFaceMatch(enrolled, differentPerson), false);
+    // 4. Invalid, empty, or corrupted descriptors are handled safely
+    assert.equal(isDuplicateFaceMatch(enrolled, []), false);
+    assert.equal(isDuplicateFaceMatch(enrolled, new Array(128).fill(0)), false);
+    assert.equal(isDuplicateFaceMatch(enrolled, [NaN, ...new Array(127).fill(0.1)]), false);
 
     const faceProof = createFaceProofToken({
         studentId: 'STU2026001',

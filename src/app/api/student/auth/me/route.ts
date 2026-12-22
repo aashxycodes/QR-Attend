@@ -2,6 +2,9 @@ import { NextResponse } from 'next/server';
 import { getAuthStudent } from '@/lib/studentAuth';
 import { getRegisteredStudentById, getStudentAccountById } from '@/lib/db';
 import { createStudentBackendAuthToken } from '@/lib/qrSecurity';
+import { validateFaceDescriptor } from '@/lib/faceAuth';
+
+export const dynamic = 'force-dynamic';
 
 export async function GET() {
     const auth = await getAuthStudent();
@@ -35,7 +38,7 @@ export async function GET() {
             phone: account.phone || '',
             bio: account.bio || '',
             profilePicture: account.profile_picture || null,
-            hasFaceId: Boolean(account.face_descriptor && Array.isArray(account.face_descriptor) && account.face_descriptor.length === 128),
+            hasFaceId: Boolean(validateFaceDescriptor(account.face_descriptor)),
             faceRegisteredAt: account.face_registered_at || null,
             createdAt: account.created_at,
         },

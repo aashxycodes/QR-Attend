@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { Camera, CircleCheck, AlertTriangle, X, Sparkles } from './Icons';
-import { analyzeFaceFrame, areDescriptorsConsistent, averageDescriptors, ensureFaceModelsLoaded } from '@/lib/faceClient';
+import { analyzeFaceFrame, areDescriptorsConsistent, averageDescriptors, ensureFaceModelsLoaded, isValidClientDescriptor } from '@/lib/faceClient';
 
 interface FaceBiometricModalProps {
     isOpen: boolean;
@@ -181,51 +181,49 @@ export default function FaceBiometricModal({
                             return;
                         }
 
-                        submittingRef.current = true;
                         const averaged = averageDescriptors(descriptorsCollected);
+                        if (!isValidClientDescriptor(averaged)) {
+                            descriptorsCollected.length = 0;
+                            setSampleProgress(0);
+                            setStageText('Invalid face capture — retrying');
+                            setSubText('Center your face in clear lighting and hold steady.');
+                            submittingRef.current = false;
+                            return;
+                        }
 
+                        submittingRef.current = true;
+
+                        const endpoint = mode === 'register' ? '/api/student/face/register' : '/api/student/face/verify';
+                        const payload =
+                            mode === 'register'
+                                ? { descriptor: averaged, livenessPassed: true }
+                                : { sessionId, descriptor: averaged, livenessPassed: true };
+
+                        const res = await fetch(endpoint, {
+                            method: 'POST',
+                            headers: { 'Content-Type': 'application/json' },
+                            body: JSON.stringify(payload),
+                        });
+                        const data = await res.json().catch(() => ({}));
+                        if (!res.ok) {
+                            setError(
+                                data.error ||
+                                    (mode === 'register'
+                                        ? 'Could not register Face ID.'
+                                        : 'Face did not match registered student.')
+                            );
+                            captureArmedRef.current = false;
+                            setCaptureArmed(false);
+                            submittingRef.current = false;
+                            descriptorsCollected.length = 0;
+                            setSampleProgress(0);
+                            return;
+                        }
+
+                        stopMedia();
                         if (mode === 'register') {
-                            const res = await fetch('/api/student/face/register', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    descriptor: averaged,
-                                    livenessPassed: true,
-                                }),
-                            });
-                            const data = await res.json().catch(() => ({}));
-                            if (!res.ok) {
-                                setError(data.error || 'Could not register Face ID.');
-                                captureArmedRef.current = false;
-                                setCaptureArmed(false);
-                                submittingRef.current = false;
-                                descriptorsCollected.length = 0;
-                                setSampleProgress(0);
-                                return;
-                            }
-                            stopMedia();
                             onSuccessRef.current({ message: data.message || 'Face ID registered.' });
                         } else {
-                            const res = await fetch('/api/student/face/verify', {
-                                method: 'POST',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                    sessionId,
-                                    descriptor: averaged,
-                                    livenessPassed: true,
-                                }),
-                            });
-                            const data = await res.json().catch(() => ({}));
-                            if (!res.ok) {
-                                setError(data.error || 'Face did not match registered student.');
-                                captureArmedRef.current = false;
-                                setCaptureArmed(false);
-                                submittingRef.current = false;
-                                descriptorsCollected.length = 0;
-                                setSampleProgress(0);
-                                return;
-                            }
-                            stopMedia();
                             onSuccessRef.current({
                                 biometricProofToken: data.biometricProofToken,
                                 confidence: data.confidence,

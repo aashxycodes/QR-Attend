@@ -3,7 +3,8 @@ import crypto from 'crypto';
 export const FACE_DESCRIPTOR_LENGTH = 128;
 export const FACE_MATCH_THRESHOLD = 0.38;
 export const MIN_COSINE_SIMILARITY = 0.86;
-export const DUPLICATE_FACE_THRESHOLD = 0.44;
+export const DUPLICATE_FACE_THRESHOLD = 0.40;
+export const DUPLICATE_MIN_COSINE_SIMILARITY = 0.88;
 
 function getSigningSecret(): string {
     const raw = process.env.QR_SIGNING_SECRET || process.env.JWT_SECRET;
@@ -70,6 +71,17 @@ export function cosineSimilarity(a: number[], b: number[]): number {
     }
     const denom = Math.sqrt(normA) * Math.sqrt(normB);
     return denom > 0 ? dot / denom : 0;
+}
+
+export function isDuplicateFaceMatch(candidateRaw: unknown, registeredRaw: unknown): boolean {
+    const candidate = validateFaceDescriptor(candidateRaw);
+    const registered = validateFaceDescriptor(registeredRaw);
+    if (!candidate || !registered) {
+        return false;
+    }
+    const distance = euclideanDistance(candidate, registered);
+    const similarity = cosineSimilarity(candidate, registered);
+    return distance < DUPLICATE_FACE_THRESHOLD && similarity >= DUPLICATE_MIN_COSINE_SIMILARITY;
 }
 
 export function distanceToConfidencePercent(distance: number): number {

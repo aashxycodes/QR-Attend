@@ -142,6 +142,9 @@ ALTER TABLE student_accounts
   ADD COLUMN IF NOT EXISTS face_registered_at timestamptz;
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_student_accounts_student_id ON student_accounts (student_id);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_student_accounts_student_id_lower ON student_accounts (lower(student_id));
+CREATE INDEX IF NOT EXISTS idx_student_accounts_face_registered ON student_accounts (student_id)
+WHERE face_descriptor IS NOT NULL;
 ```
 
 ### 6. Attendees Table (Unified Attendance Records)

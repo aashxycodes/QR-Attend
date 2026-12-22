@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { institutionDateTimeToUtcDate } from './timetable';
+import { validateFaceDescriptor } from './faceAuth';
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL || 'https://placeholder.supabase.co';
 const supabaseKey =
@@ -1580,13 +1581,17 @@ export async function deleteAllRegisteredStudents(): Promise<number> {
     return data?.length || 0;
 }
 
+function escapeIlikeLiteral(value: string): string {
+    return value.replace(/[\\%_]/g, '\\$&');
+}
+
 // --- Student Account helpers ---
 export async function getStudentAccountById(studentId: string): Promise<StudentAccount | undefined> {
     const normalized = normalizeStudentId(studentId);
     const { data, error } = await supabase
         .from('student_accounts')
         .select('*')
-        .ilike('student_id', normalized)
+        .ilike('student_id', escapeIlikeLiteral(normalized))
         .maybeSingle();
 
     if (error) {
@@ -1658,22 +1663,27 @@ export async function setStudentResetToken(
     if (error) throw error;
 }
 
-export async function listRegisteredFaceDescriptors(): Promise<
-    Array<{ student_id: string; face_descriptor: number[] }>
-> {
+export async function listRegisteredFaceDescriptors(
+    excludeStudentId?: string
+): Promise<Array<{ id: string; student_id: string; face_descriptor: number[] }>> {
     const { data, error } = await supabase
         .from('student_accounts')
-        .select('student_id, face_descriptor')
+        .select('id, student_id, face_descriptor')
         .not('face_descriptor', 'is', null);
 
     if (error || !data) return [];
 
-    const results: Array<{ student_id: string; face_descriptor: number[] }> = [];
-    for (const row of data as Array<{ student_id: string; face_descriptor: unknown }>) {
-        if (Array.isArray(row.face_descriptor) && row.face_descriptor.length === 128) {
+    const excludedNorm = excludeStudentId ? normalizeStudentId(excludeStudentId) : null;
+    const results: Array<{ id: string; student_id: string; face_descriptor: number[] }> = [];
+    for (const row of data as Array<{ id: string; student_id: string; face_descriptor: unknown }>) {
+        const normSid = normalizeStudentId(row.student_id);
+        if (excludedNorm && normSid === excludedNorm) continue;
+        const valid = validateFaceDescriptor(row.face_descriptor);
+        if (valid) {
             results.push({
-                student_id: normalizeStudentId(row.student_id),
-                face_descriptor: row.face_descriptor as number[],
+                id: row.id,
+                student_id: normSid,
+                face_descriptor: valid,
             });
         }
     }
@@ -1682,19 +1692,37 @@ export async function listRegisteredFaceDescriptors(): Promise<
 
 export async function saveStudentFaceDescriptor(
     studentId: string,
-    descriptor: number[]
+    descriptor: number[],
+    options?: { accountId?: string; allowReplaceInvalid?: boolean }
 ): Promise<StudentAccount> {
-    const { data, error } = await supabase
+    const normalized = normalizeStudentId(studentId);
+    const nowIso = new Date().toISOString();
+
+    let query = supabase
         .from('student_accounts')
         .update({
             face_descriptor: descriptor,
-            face_registered_at: new Date().toISOString(),
-        })
-        .eq('student_id', normalizeStudentId(studentId))
-        .select()
-        .single();
+            face_registered_at: nowIso,
+        });
+
+    if (options?.accountId) {
+        query = query.eq('id', options.accountId);
+    } else {
+        query = query.ilike('student_id', escapeIlikeLiteral(normalized));
+    }
+
+    if (!options?.allowReplaceInvalid) {
+        query = query.is('face_descriptor', null);
+    }
+
+    const { data, error } = await query.select().maybeSingle();
 
     if (error) throw error;
+    if (!data) {
+        const conflictErr = new Error('Your face is already registered.') as Error & { code?: string };
+        conflictErr.code = 'FACE_ALREADY_REGISTERED';
+        throw conflictErr;
+    }
     return data as StudentAccount;
 }
 
@@ -1705,7 +1733,7 @@ export async function clearStudentFaceDescriptor(studentId: string): Promise<voi
             face_descriptor: null,
             face_registered_at: null,
         })
-        .eq('student_id', normalizeStudentId(studentId));
+        .ilike('student_id', escapeIlikeLiteral(normalizeStudentId(studentId)));
 
     if (error) throw error;
 }

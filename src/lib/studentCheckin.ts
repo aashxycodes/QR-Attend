@@ -11,6 +11,7 @@ import {
     type StudentAccount,
 } from '@/lib/db';
 import { institutionDateTimeToUtcDate } from '@/lib/timetable';
+import { validateFaceDescriptor } from '@/lib/faceAuth';
 
 export type EligibilityResult =
     | {
@@ -110,8 +111,7 @@ export async function validateStudentSessionEligibility(params: {
         };
     }
 
-    const hasRegisteredFace =
-        Array.isArray(studentAccount?.face_descriptor) && studentAccount.face_descriptor.length === 128;
+    const hasRegisteredFace = Boolean(validateFaceDescriptor(studentAccount?.face_descriptor));
     const requireFace = process.env.REQUIRE_FACE_BIOMETRIC !== 'false' || hasRegisteredFace;
 
     if (requireFace && !hasRegisteredFace) {
