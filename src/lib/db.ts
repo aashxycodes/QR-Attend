@@ -574,6 +574,40 @@ export async function upsertAttendanceStatusByAdmin(
     return insertRes.data as Attendee;
 }
 
+export async function findExistingSessionAttendanceConflict(
+    sessionId: string,
+    studentId: string,
+    deviceHash?: string
+): Promise<'student' | 'device' | null> {
+    const normalizedId = normalizeStudentId(studentId);
+
+    const { data: existingStudent } = await supabase
+        .from('attendees')
+        .select('id')
+        .eq('session_id', sessionId)
+        .ilike('student_id', normalizedId)
+        .maybeSingle();
+
+    if (existingStudent) {
+        return 'student';
+    }
+
+    if (deviceHash) {
+        const { data: existingDevice, error: devLookupError } = await supabase
+            .from('attendees')
+            .select('id')
+            .eq('session_id', sessionId)
+            .eq('device_hash', deviceHash)
+            .maybeSingle();
+
+        if (!devLookupError && existingDevice) {
+            return 'device';
+        }
+    }
+
+    return null;
+}
+
 export async function markQrAttendanceInDb(input: {
     id: string;
     sessionId: string;
@@ -583,28 +617,15 @@ export async function markQrAttendanceInDb(input: {
     deviceHash: string;
     ipAddress: string;
 }): Promise<{ conflict: 'student' | 'device' } | { attendee: Attendee }> {
-    const normalizedId = input.studentId.trim().toUpperCase();
+    const normalizedId = normalizeStudentId(input.studentId);
 
-    const { data: existingStudent } = await supabase
-        .from('attendees')
-        .select('id')
-        .eq('session_id', input.sessionId)
-        .ilike('student_id', normalizedId)
-        .maybeSingle();
-
-    if (existingStudent) {
-        return { conflict: 'student' };
-    }
-
-    const { data: existingDevice, error: devLookupError } = await supabase
-        .from('attendees')
-        .select('id')
-        .eq('session_id', input.sessionId)
-        .eq('device_hash', input.deviceHash)
-        .maybeSingle();
-
-    if (!devLookupError && existingDevice) {
-        return { conflict: 'device' };
+    const existingConflict = await findExistingSessionAttendanceConflict(
+        input.sessionId,
+        normalizedId,
+        input.deviceHash
+    );
+    if (existingConflict) {
+        return { conflict: existingConflict };
     }
 
     let insertRes = await supabase
@@ -636,6 +657,18 @@ export async function markQrAttendanceInDb(input: {
     }
 
     if (insertRes.error) {
+        if (insertRes.error.code === '23505') {
+            const msg = (insertRes.error.message || '').toLowerCase();
+            if (msg.includes('device')) {
+                return { conflict: 'device' };
+            }
+            const raceConflict = await findExistingSessionAttendanceConflict(
+                input.sessionId,
+                normalizedId,
+                input.deviceHash
+            );
+            return { conflict: raceConflict || 'student' };
+        }
         throw insertRes.error;
     }
 

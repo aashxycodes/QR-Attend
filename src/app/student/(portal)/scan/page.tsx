@@ -76,10 +76,11 @@ function parseScannedQrValue(rawText: string): { sessionId: string; qrToken: str
 
 export default function StudentScanPage() {
     const router = useRouter();
-    const { student, backendAuthToken, refreshStudent } = useStudentPortal();
+    const { student, refreshStudent } = useStudentPortal();
 
     const scannerRef = useRef<Html5Qrcode | null>(null);
     const submittingLockRef = useRef(false);
+    const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     const [cameras, setCameras] = useState<CameraDevice[]>([]);
     const [activeCameraIdx, setActiveCameraIdx] = useState(0);
@@ -87,10 +88,15 @@ export default function StudentScanPage() {
     const [torchOn, setTorchOn] = useState(false);
     const [torchSupported, setTorchSupported] = useState(false);
     const [cameraError, setCameraError] = useState('');
+    const [scanError, setScanError] = useState('');
 
     const [submitting, setSubmitting] = useState(false);
     const [faceModalMode, setFaceModalMode] = useState<'register' | 'verify' | null>(null);
-    const [pendingScan, setPendingScan] = useState<{ sessionId: string; qrToken: string } | null>(null);
+    const [pendingScan, setPendingScan] = useState<{
+        sessionId: string;
+        qrToken: string;
+        qrGrantToken?: string;
+    } | null>(null);
     const [toast, setToast] = useState<{ type: 'success' | 'error'; message: string } | null>(null);
     const [markedResult, setMarkedResult] = useState<{
         sessionTitle: string;
@@ -99,10 +105,13 @@ export default function StudentScanPage() {
         confidence?: number;
     } | null>(null);
 
-    const showToast = (type: 'success' | 'error', message: string) => {
+    const showToast = useCallback((type: 'success' | 'error', message: string) => {
+        if (toastTimerRef.current) {
+            clearTimeout(toastTimerRef.current);
+        }
         setToast({ type, message });
-        setTimeout(() => setToast(null), 5000);
-    };
+        toastTimerRef.current = setTimeout(() => setToast(null), 6000);
+    }, []);
 
     const stopScanner = useCallback(async () => {
         const instance = scannerRef.current;
@@ -130,43 +139,61 @@ export default function StudentScanPage() {
 
         submittingLockRef.current = true;
         setSubmitting(true);
+        setScanError('');
 
         try {
-            await refreshStudent();
-            const authRes = await fetch('/api/student/auth/me', { cache: 'no-store' });
-            const authJson = await authRes.json().catch(() => ({}));
-            const liveToken = authJson.backendAuthToken || backendAuthToken;
+            // Release rear QR camera before opening front camera for ML Face ID
+            await stopScanner();
 
-            if (!liveToken) {
+            const deviceId = getOrCreateDeviceId();
+            const checkRes = await fetch('/api/student/attendance/qr-check', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    sessionId: parsed.sessionId,
+                    qrToken: parsed.qrToken,
+                    deviceId,
+                }),
+            });
+
+            const checkJson = await checkRes.json().catch(() => ({}));
+            if (checkRes.status === 401) {
                 showToast('error', 'Your student session expired. Please sign in again.');
                 router.push('/student/login');
                 return;
             }
 
-            // Release rear QR camera before opening front camera for ML Face ID
-            await stopScanner();
-
-            if (!authJson.student?.hasFaceId) {
-                showToast(
-                    'error',
-                    `Face ID is not enrolled for ${authJson.student?.studentId || 'this student'}. Register your Face ID first.`
-                );
+            if (!checkRes.ok || !checkJson.qrGrantToken) {
+                const msg =
+                    checkJson.message ||
+                    checkJson.error ||
+                    `Could not validate QR scan (HTTP ${checkRes.status}).`;
+                setScanError(msg);
+                showToast('error', msg);
+                refreshStudent().catch(() => {});
                 return;
             }
 
-            setPendingScan(parsed);
+            setPendingScan({
+                sessionId: checkJson.sessionId || parsed.sessionId,
+                qrToken: parsed.qrToken,
+                qrGrantToken: checkJson.qrGrantToken,
+            });
             setFaceModalMode('verify');
         } catch {
-            showToast('error', 'Network error while preparing facial verification.');
+            const msg = 'Network error while preparing facial verification.';
+            setScanError(msg);
+            showToast('error', msg);
         } finally {
             setSubmitting(false);
             setTimeout(() => { submittingLockRef.current = false; }, 1000);
         }
-    }, [backendAuthToken, refreshStudent, router, stopScanner]);
+    }, [refreshStudent, router, showToast, stopScanner]);
 
     const completeMarkWithFaceProof = useCallback(async (biometricProofToken: string, confidence?: number) => {
         if (!pendingScan) return;
         setSubmitting(true);
+        setScanError('');
         try {
             const deviceId = getOrCreateDeviceId();
 
@@ -178,6 +205,7 @@ export default function StudentScanPage() {
                 body: JSON.stringify({
                     sessionId: pendingScan.sessionId,
                     qrToken: pendingScan.qrToken,
+                    qrGrantToken: pendingScan.qrGrantToken,
                     deviceId,
                     biometricProofToken,
                 }),
@@ -190,11 +218,18 @@ export default function StudentScanPage() {
                     router.push('/student/login');
                     return;
                 }
-                showToast('error', data.message || data.error || 'Could not mark attendance.');
+                const msg =
+                    data.message ||
+                    data.error ||
+                    `Could not mark attendance (HTTP ${res.status}).`;
+                setPendingScan(null);
+                setScanError(msg);
+                showToast('error', msg);
                 return;
             }
 
             setPendingScan(null);
+            setScanError('');
             setMarkedResult({
                 sessionTitle: data.data?.sessionTitle || 'Attendance Session',
                 subject: data.data?.subject || 'General',
@@ -203,11 +238,13 @@ export default function StudentScanPage() {
             });
             showToast('success', data.message || 'Attendance marked as Present!');
         } catch {
-            showToast('error', 'Unable to reach attendance server. Check your connection and try again.');
+            const msg = 'Unable to reach attendance server. Check your connection and try again.';
+            setScanError(msg);
+            showToast('error', msg);
         } finally {
             setSubmitting(false);
         }
-    }, [pendingScan, router]);
+    }, [pendingScan, router, showToast]);
 
     const startCameraAt = useCallback(async (cameraIdOrFacing: string | { facingMode: string }) => {
         setCameraError('');
@@ -247,6 +284,7 @@ export default function StudentScanPage() {
 
     const handleOpenCamera = async () => {
         setCameraError('');
+        setScanError('');
         try {
             const list = await Html5Qrcode.getCameras();
             if (list && list.length > 0) {
@@ -291,6 +329,7 @@ export default function StudentScanPage() {
     useEffect(() => {
         ensureFaceModelsLoaded().catch(() => {});
         return () => {
+            if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
             stopScanner();
         };
     }, [stopScanner]);
@@ -406,6 +445,20 @@ export default function StudentScanPage() {
                         <div className="alert alert-error">
                             <span className="alert-icon"><AlertTriangle size={16} /></span>
                             {cameraError}
+                        </div>
+                    )}
+
+                    {scanError && (
+                        <div className="alert alert-error">
+                            <span className="alert-icon"><AlertTriangle size={16} /></span>
+                            {scanError}
+                        </div>
+                    )}
+
+                    {submitting && (
+                        <div className="alert" style={{ marginBottom: 14 }}>
+                            <div className="spinner" style={{ width: 16, height: 16 }} />
+                            Verifying attendance...
                         </div>
                     )}
 

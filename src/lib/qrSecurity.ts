@@ -2,6 +2,7 @@ import crypto from 'crypto';
 
 export const QR_ROTATE_INTERVAL_SECONDS = 30;
 export const QR_TOKEN_TTL_SECONDS = 35;
+export const QR_GRANT_TTL_SECONDS = 120;
 export const STUDENT_AUTH_TTL_SECONDS = 600;
 
 let warnedMissingSecret = false;
@@ -128,6 +129,64 @@ export function createQrToken(sessionId: string): { token: string; expiresInSeco
     return {
         token: signPayload(payload),
         expiresInSeconds: QR_TOKEN_TTL_SECONDS,
+    };
+}
+
+export function createQrGrantToken(params: {
+    studentId: string;
+    sessionId: string;
+    qrJti: string;
+}): { token: string; expiresInSeconds: number } {
+    const now = Math.floor(Date.now() / 1000);
+    const payload = {
+        typ: 'qr_grant',
+        studentId: params.studentId.trim().toUpperCase(),
+        sid: params.sessionId.trim(),
+        qrJti: params.qrJti,
+        iat: now,
+        exp: now + QR_GRANT_TTL_SECONDS,
+        jti: crypto.randomBytes(12).toString('hex'),
+    };
+    return {
+        token: signPayload(payload),
+        expiresInSeconds: QR_GRANT_TTL_SECONDS,
+    };
+}
+
+export function verifyQrGrantToken(
+    token: string,
+    expectedStudentId: string,
+    expectedSessionId?: string
+): {
+    valid: true;
+    payload: { sid: string; studentId: string; qrJti: string; exp: number; jti: string };
+} | { valid: false; reason: string } {
+    const payload = verifySignedToken(token);
+    if (!payload || payload.typ !== 'qr_grant' || typeof payload.sid !== 'string') {
+        return { valid: false, reason: 'Invalid QR verification grant.' };
+    }
+    if (String(payload.studentId || '').trim().toUpperCase() !== expectedStudentId.trim().toUpperCase()) {
+        return { valid: false, reason: 'QR verification belongs to a different student.' };
+    }
+    if (expectedSessionId && payload.sid !== expectedSessionId) {
+        return { valid: false, reason: 'QR verification does not match this session.' };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp !== 'number' || now > payload.exp) {
+        return { valid: false, reason: 'QR check-in window expired. Please scan the live QR code on screen.' };
+    }
+    if (!payload.jti) {
+        return { valid: false, reason: 'Malformed QR verification grant.' };
+    }
+    return {
+        valid: true,
+        payload: {
+            sid: payload.sid,
+            studentId: String(payload.studentId),
+            qrJti: typeof payload.qrJti === 'string' ? payload.qrJti : '',
+            exp: payload.exp,
+            jti: String(payload.jti),
+        },
     };
 }
 

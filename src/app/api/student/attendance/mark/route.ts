@@ -5,23 +5,19 @@ import {
     createStudentBackendAuthToken,
     hashDeviceId,
     verifyBiometricProofToken,
+    verifyQrGrantToken,
     verifyQrToken,
 } from '@/lib/qrSecurity';
-import {
-    doesStudentMatchSession,
-    getRegisteredStudentById,
-    getSessionById,
-    getStudentAccountById,
-    markQrAttendanceInDb,
-} from '@/lib/db';
+import { markQrAttendanceInDb } from '@/lib/db';
+import { validateStudentSessionEligibility } from '@/lib/studentCheckin';
 
-const usedBioTokens = new Map<string, number>();
+const usedProofTokens = new Map<string, number>();
 const sessionDeviceRegistry = new Map<string, Set<string>>();
 
-function pruneExpiredBioTokens() {
+function pruneExpiredProofTokens() {
     const now = Math.floor(Date.now() / 1000);
-    usedBioTokens.forEach((exp, jti) => {
-        if (now > exp) usedBioTokens.delete(jti);
+    usedProofTokens.forEach((exp, jti) => {
+        if (now > exp) usedProofTokens.delete(jti);
     });
 }
 
@@ -37,42 +33,48 @@ function getSessionDeviceSet(sessionId: string): Set<string> {
 export async function POST(request: NextRequest) {
     const auth = await getAuthStudent();
     if (!auth) {
-        return NextResponse.json({ error: 'Student login required.' }, { status: 401 });
+        return NextResponse.json(
+            { error: 'Student login required.', message: 'Student login required.' },
+            { status: 401 }
+        );
     }
 
     try {
         const body = await request.json();
         const sessionIdInput = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
         const qrToken = typeof body.qrToken === 'string' ? body.qrToken.trim() : '';
+        const qrGrantToken = typeof body.qrGrantToken === 'string' ? body.qrGrantToken.trim() : '';
         const deviceId = typeof body.deviceId === 'string' ? body.deviceId.trim() : '';
         const biometricProofToken =
             typeof body.biometricProofToken === 'string' ? body.biometricProofToken.trim() : '';
 
-        if (!qrToken) {
+        if (!qrGrantToken && !qrToken) {
             return NextResponse.json(
-                { error: 'A live QR scan is required to mark attendance.' },
+                {
+                    error: 'A live QR scan is required to mark attendance.',
+                    message: 'A live QR scan is required to mark attendance.',
+                },
                 { status: 400 }
             );
         }
 
         if (deviceId.length < 8 || deviceId.length > 128) {
             return NextResponse.json(
-                { error: 'Valid device identifier is required.' },
+                {
+                    error: 'Valid device identifier is required.',
+                    message: 'Valid device identifier is required.',
+                },
                 { status: 400 }
             );
         }
 
-        // Optional forwarding to standalone secure-backend if explicitly configured and reachable
-        const configuredBackendUrl = (
-            process.env.SECURE_BACKEND_URL ||
-            process.env.NEXT_PUBLIC_SECURE_API_URL ||
-            ''
-        )
-            .trim()
-            .replace(/\/$/, '');
-
+        // Optional forwarding only when server-side SECURE_BACKEND_URL is explicitly configured.
+        // Fall back to the built-in Next.js verifier if the remote service fails, returns non-JSON,
+        // or returns an empty/misconfigured error response.
+        const configuredBackendUrl = (process.env.SECURE_BACKEND_URL || '').trim().replace(/\/$/, '');
         const shouldTryRemoteBackend =
             Boolean(configuredBackendUrl) &&
+            !qrGrantToken &&
             !(process.env.NODE_ENV === 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(configuredBackendUrl));
 
         if (shouldTryRemoteBackend) {
@@ -96,112 +98,76 @@ export async function POST(request: NextRequest) {
                     signal: controller.signal,
                 }).finally(() => clearTimeout(timeout));
 
-                const data = await backendRes.json().catch(() => ({}));
-                return NextResponse.json(data, { status: backendRes.status });
+                const rawText = await backendRes.text();
+                let data: Record<string, unknown> | null = null;
+                try {
+                    data = rawText ? (JSON.parse(rawText) as Record<string, unknown>) : null;
+                } catch {
+                    data = null;
+                }
+
+                const hasDomainMessage = Boolean(
+                    data && (typeof data.message === 'string' || typeof data.error === 'string')
+                );
+                const canTrustRemoteResponse =
+                    data !== null &&
+                    (backendRes.ok ||
+                        ((backendRes.status === 400 || backendRes.status === 403 || backendRes.status === 409) &&
+                            hasDomainMessage));
+
+                if (canTrustRemoteResponse) {
+                    return NextResponse.json(data, { status: backendRes.status });
+                }
+
+                console.warn(
+                    `Secure backend returned ${backendRes.status}; falling back to built-in Next.js verification.`
+                );
             } catch (remoteErr) {
                 console.warn('Secure backend unreachable; verifying QR attendance natively:', remoteErr);
             }
         }
 
-        // Built-in Next.js verification path (avoids CORS / localhost connection errors)
-        pruneExpiredBioTokens();
+        // Built-in Next.js verification path
+        pruneExpiredProofTokens();
 
-        const qrCheck = verifyQrToken(qrToken, sessionIdInput || undefined);
-        if (!qrCheck.valid) {
-            return NextResponse.json({ error: qrCheck.reason, message: qrCheck.reason }, { status: 403 });
-        }
-        const resolvedSessionId = qrCheck.payload.sid;
+        let resolvedSessionId = '';
+        let consumedGrantJti: string | null = null;
+        let consumedGrantExp: number | null = null;
 
-        const registeredStudent = await getRegisteredStudentById(auth.studentId);
-        if (!registeredStudent) {
-            return NextResponse.json(
-                {
-                    error: 'Your Student ID is not active in the central student registry.',
-                    message: 'Your Student ID is not active in the central student registry.',
-                },
-                { status: 403 }
+        if (qrGrantToken) {
+            const grantCheck = verifyQrGrantToken(
+                qrGrantToken,
+                auth.studentId,
+                sessionIdInput || undefined
             );
-        }
-
-        const activeSession = await getSessionById(resolvedSessionId);
-        if (!activeSession) {
-            return NextResponse.json(
-                { error: 'Invalid Session ID. This session does not exist.', message: 'Invalid Session ID. This session does not exist.' },
-                { status: 404 }
-            );
-        }
-
-        if (activeSession.status !== 'active') {
-            return NextResponse.json(
-                {
-                    error: 'This session is closed and no longer accepting attendance.',
-                    message: 'This session is closed and no longer accepting attendance.',
-                },
-                { status: 403 }
-            );
-        }
-
-        if (activeSession.expires_at && new Date() > new Date(activeSession.expires_at)) {
-            return NextResponse.json(
-                { error: 'Session expired. Attendance is closed.', message: 'Session expired. Attendance is closed.' },
-                { status: 403 }
-            );
-        }
-
-        const studentAccount = await getStudentAccountById(auth.studentId);
-        const hasRegisteredFace =
-            Array.isArray(studentAccount?.face_descriptor) && studentAccount.face_descriptor.length === 128;
-        const requireFace = process.env.REQUIRE_FACE_BIOMETRIC !== 'false' || hasRegisteredFace;
-
-        let consumedBioJti: string | null = null;
-        let consumedBioExp: number | null = null;
-
-        if (requireFace) {
-            if (!hasRegisteredFace) {
+            if (!grantCheck.valid) {
                 return NextResponse.json(
-                    {
-                        error: 'Face ID not registered yet. Register your face in the Student Portal first.',
-                        message: 'Face ID not registered yet. Register your face in the Student Portal first.',
-                    },
+                    { error: grantCheck.reason, message: grantCheck.reason },
                     { status: 403 }
                 );
             }
-            if (!biometricProofToken) {
+            const grantKey = `grant:${grantCheck.payload.jti}`;
+            if (usedProofTokens.has(grantKey)) {
                 return NextResponse.json(
                     {
-                        error: 'Live facial verification is required to mark attendance.',
-                        message: 'Live facial verification is required to mark attendance.',
-                    },
-                    { status: 403 }
-                );
-            }
-            const bioCheck = verifyBiometricProofToken(biometricProofToken, auth.studentId, resolvedSessionId);
-            if (!bioCheck.valid) {
-                return NextResponse.json({ error: bioCheck.reason, message: bioCheck.reason }, { status: 403 });
-            }
-            const bioKey = `bio:${bioCheck.jti}`;
-            if (usedBioTokens.has(bioKey)) {
-                return NextResponse.json(
-                    {
-                        error: 'This facial verification has already been used. Please scan again.',
-                        message: 'This facial verification has already been used. Please scan again.',
+                        error: 'This QR check-in has already been used. Please scan again.',
+                        message: 'This QR check-in has already been used. Please scan again.',
                     },
                     { status: 409 }
                 );
             }
-            consumedBioJti = bioKey;
-            consumedBioExp = bioCheck.exp;
-        }
-
-        if (!doesStudentMatchSession(registeredStudent, activeSession)) {
-            const scopeParts = [
-                activeSession.target_course,
-                activeSession.target_department,
-                activeSession.target_class,
-                activeSession.target_division ? `Div ${activeSession.target_division}` : '',
-            ].filter(Boolean);
-            const msg = `This session is restricted to ${scopeParts.join(' / ')}.`;
-            return NextResponse.json({ error: msg, message: msg }, { status: 403 });
+            resolvedSessionId = grantCheck.payload.sid;
+            consumedGrantJti = grantKey;
+            consumedGrantExp = grantCheck.payload.exp;
+        } else {
+            const qrCheck = verifyQrToken(qrToken, sessionIdInput || undefined);
+            if (!qrCheck.valid) {
+                return NextResponse.json(
+                    { error: qrCheck.reason, message: qrCheck.reason },
+                    { status: 403 }
+                );
+            }
+            resolvedSessionId = qrCheck.payload.sid;
         }
 
         const deviceHash = hashDeviceId(deviceId);
@@ -213,6 +179,60 @@ export async function POST(request: NextRequest) {
                 },
                 { status: 409 }
             );
+        }
+
+        const eligibility = await validateStudentSessionEligibility({
+            studentId: auth.studentId,
+            sessionId: resolvedSessionId,
+            deviceHash,
+        });
+
+        if (!eligibility.ok) {
+            return NextResponse.json(
+                { error: eligibility.message, message: eligibility.message },
+                { status: eligibility.status }
+            );
+        }
+
+        const { registeredStudent, activeSession, hasRegisteredFace } = eligibility;
+        const requireFace = process.env.REQUIRE_FACE_BIOMETRIC !== 'false' || hasRegisteredFace;
+
+        let consumedBioJti: string | null = null;
+        let consumedBioExp: number | null = null;
+
+        if (requireFace) {
+            if (!biometricProofToken) {
+                return NextResponse.json(
+                    {
+                        error: 'Live facial verification is required to mark attendance.',
+                        message: 'Live facial verification is required to mark attendance.',
+                    },
+                    { status: 403 }
+                );
+            }
+            const bioCheck = verifyBiometricProofToken(
+                biometricProofToken,
+                auth.studentId,
+                resolvedSessionId
+            );
+            if (!bioCheck.valid) {
+                return NextResponse.json(
+                    { error: bioCheck.reason, message: bioCheck.reason },
+                    { status: 403 }
+                );
+            }
+            const bioKey = `bio:${bioCheck.jti}`;
+            if (usedProofTokens.has(bioKey)) {
+                return NextResponse.json(
+                    {
+                        error: 'This facial verification has already been used. Please scan again.',
+                        message: 'This facial verification has already been used. Please scan again.',
+                    },
+                    { status: 409 }
+                );
+            }
+            consumedBioJti = bioKey;
+            consumedBioExp = bioCheck.exp;
         }
 
         const resolvedSubject = (activeSession.subject || activeSession.title || '').trim();
@@ -251,8 +271,11 @@ export async function POST(request: NextRequest) {
             );
         }
 
+        if (consumedGrantJti && consumedGrantExp) {
+            usedProofTokens.set(consumedGrantJti, consumedGrantExp);
+        }
         if (consumedBioJti && consumedBioExp) {
-            usedBioTokens.set(consumedBioJti, consumedBioExp);
+            usedProofTokens.set(consumedBioJti, consumedBioExp);
         }
         getSessionDeviceSet(resolvedSessionId).add(deviceHash);
 
@@ -273,8 +296,21 @@ export async function POST(request: NextRequest) {
         );
     } catch (error) {
         console.error('Student attendance verification error:', error);
+        const pgCode = (error as { code?: string } | null)?.code;
+        if (pgCode === '42501') {
+            return NextResponse.json(
+                {
+                    error: 'Database write blocked by permissions. Check SUPABASE_SERVICE_ROLE_KEY.',
+                    message: 'Database write blocked by permissions. Check SUPABASE_SERVICE_ROLE_KEY.',
+                },
+                { status: 500 }
+            );
+        }
         return NextResponse.json(
-            { error: 'Failed to verify QR attendance on server.', message: 'Failed to verify QR attendance on server.' },
+            {
+                error: 'Failed to verify QR attendance on server.',
+                message: 'Failed to verify QR attendance on server.',
+            },
             { status: 500 }
         );
     }

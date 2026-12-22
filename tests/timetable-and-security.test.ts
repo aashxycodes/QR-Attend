@@ -16,12 +16,15 @@ import {
     resolveEffectiveRole,
 } from '../src/lib/authCore';
 import {
+    QR_GRANT_TTL_SECONDS,
     QR_ROTATE_INTERVAL_SECONDS,
     QR_TOKEN_TTL_SECONDS,
+    createQrGrantToken,
     createQrToken,
     createStudentBackendAuthToken,
     hashDeviceId,
     verifyBiometricProofToken,
+    verifyQrGrantToken,
     verifyQrToken,
 } from '../src/lib/qrSecurity';
 import { checkRateLimit } from '../src/lib/rateLimit';
@@ -268,6 +271,18 @@ test('Auth JWT roles, password hashing, and cross-secret QR verification work en
     assert.equal(nextQrCheck.valid, true);
     assert.equal(verifyQrToken(qrToken, 'sess-999').valid, false);
     assert.equal(hashDeviceId('device-12345').length, 64);
+
+    // Pre-face QR scan grant preserves student & session binding across face scan duration
+    assert.equal(QR_GRANT_TTL_SECONDS, 120);
+    const { token: grantToken } = createQrGrantToken({
+        studentId: 'STU2026001',
+        sessionId: 'sess-123',
+        qrJti: nextQrCheck.valid ? nextQrCheck.payload.jti : 'jti',
+    });
+    assert.equal(verifyQrGrantToken(grantToken, 'STU2026001', 'sess-123').valid, true);
+    assert.equal(verifyQrGrantToken(grantToken, 'STU2026002', 'sess-123').valid, false);
+    assert.equal(verifyQrGrantToken(grantToken, 'STU2026001', 'sess-999').valid, false);
+    assert.equal(verifyQrGrantToken(`${grantToken.slice(0, -3)}xxx`, 'STU2026001', 'sess-123').valid, false);
 });
 
 test('Student attendance computation respects targeted class/division and closed sessions', () => {

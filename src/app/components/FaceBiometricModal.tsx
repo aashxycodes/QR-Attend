@@ -31,6 +31,8 @@ export default function FaceBiometricModal({
     const streamRef = useRef<MediaStream | null>(null);
     const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
     const submittingRef = useRef(false);
+    const onSuccessRef = useRef(onSuccess);
+    onSuccessRef.current = onSuccess;
 
     const [stageText, setStageText] = useState('Loading deep-learning face models...');
     const [subText, setSubText] = useState('First load downloads neural weights locally (~7 MB).');
@@ -202,7 +204,7 @@ export default function FaceBiometricModal({
                                 return;
                             }
                             stopMedia();
-                            onSuccess({ message: data.message || 'Face ID registered.' });
+                            onSuccessRef.current({ message: data.message || 'Face ID registered.' });
                         } else {
                             const res = await fetch('/api/student/face/verify', {
                                 method: 'POST',
@@ -224,7 +226,7 @@ export default function FaceBiometricModal({
                                 return;
                             }
                             stopMedia();
-                            onSuccess({
+                            onSuccessRef.current({
                                 biometricProofToken: data.biometricProofToken,
                                 confidence: data.confidence,
                             });
@@ -248,7 +250,7 @@ export default function FaceBiometricModal({
             cancelled = true;
             stopMedia();
         };
-    }, [isOpen, mode, sessionId, scanCycle, stopMedia, onSuccess]);
+    }, [isOpen, mode, sessionId, scanCycle, stopMedia]);
 
     if (!isOpen) return null;
 

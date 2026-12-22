@@ -52,7 +52,7 @@ function AttendContent() {
         fullName: string;
         hasFaceId?: boolean;
     } | null>(null);
-    const [backendAuthToken, setBackendAuthToken] = useState('');
+    const [qrGrantToken, setQrGrantToken] = useState('');
     const [loading, setLoading] = useState(true);
     const [submitting, setSubmitting] = useState(false);
     const [faceModalMode, setFaceModalMode] = useState<'register' | 'verify' | null>(null);
@@ -79,16 +79,42 @@ function AttendContent() {
             }
 
             const authJson = await authRes.json();
-            if (!authJson.student || !authJson.backendAuthToken) {
+            if (!authJson.student) {
                 setRequiresLogin(true);
                 return;
             }
 
             setStudentInfo(authJson.student);
-            setBackendAuthToken(authJson.backendAuthToken);
 
             if (!qrToken) {
                 setError('A live QR scan is required. Open Scan QR Attendance in your student portal.');
+                return;
+            }
+
+            if (authJson.student.hasFaceId) {
+                const checkRes = await fetch('/api/student/attendance/qr-check', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        sessionId,
+                        qrToken,
+                        deviceId: getOrCreateDeviceId(),
+                    }),
+                });
+                const checkJson = await checkRes.json().catch(() => ({}));
+                if (checkRes.status === 401) {
+                    setRequiresLogin(true);
+                    return;
+                }
+                if (!checkRes.ok || !checkJson.qrGrantToken) {
+                    setError(
+                        checkJson.message ||
+                        checkJson.error ||
+                        `Could not verify QR code (HTTP ${checkRes.status}).`
+                    );
+                    return;
+                }
+                setQrGrantToken(checkJson.qrGrantToken);
             }
         } catch {
             setError('Network error while loading attendance session.');
@@ -102,7 +128,7 @@ function AttendContent() {
     }, [loadState]);
 
     const handleMarkWithFaceProof = async (biometricProofToken: string, confidence?: number) => {
-        if (!qrToken || !backendAuthToken) return;
+        if (!qrToken && !qrGrantToken) return;
         setError('');
         setSubmitting(true);
         try {
@@ -114,6 +140,7 @@ function AttendContent() {
                 body: JSON.stringify({
                     sessionId,
                     qrToken,
+                    qrGrantToken,
                     deviceId: getOrCreateDeviceId(),
                     biometricProofToken,
                 }),
@@ -121,7 +148,11 @@ function AttendContent() {
 
             const markData = await markRes.json().catch(() => ({}));
             if (!markRes.ok) {
-                setError(markData.message || markData.error || 'Could not verify attendance.');
+                setError(
+                    markData.message ||
+                    markData.error ||
+                    `Could not verify attendance (HTTP ${markRes.status}).`
+                );
                 return;
             }
             setMatchConfidence(confidence ?? null);
@@ -250,7 +281,7 @@ function AttendContent() {
                             Enroll Face ID
                         </button>
                     </div>
-                ) : qrToken ? (
+                ) : qrGrantToken ? (
                     <button
                         type="button"
                         className="btn btn-primary w-full mt-24"
