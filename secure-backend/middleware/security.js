@@ -50,9 +50,18 @@ function requireAuthenticatedStudent(req, res, next) {
 
 const validateAttendanceData = [
     body('sessionId').optional().isString().trim(),
-    body('qrToken').isString().trim().notEmpty().withMessage('A live QR token is required to mark attendance.'),
+    body('qrToken').optional().isString().trim(),
+    body('qrGrantToken').optional().isString().trim(),
     body('biometricProofToken').optional().isString().trim(),
     body('deviceId').isString().trim().isLength({ min: 8, max: 128 }).withMessage('Valid Device ID is required'),
+    body().custom((val) => {
+        const hasQr = typeof val?.qrToken === 'string' && val.qrToken.trim().length > 0;
+        const hasGrant = typeof val?.qrGrantToken === 'string' && val.qrGrantToken.trim().length > 0;
+        if (!hasQr && !hasGrant) {
+            throw new Error('A live QR scan is required to mark attendance.');
+        }
+        return true;
+    }),
 
     (req, res, next) => {
         const errors = validationResult(req);

@@ -21,7 +21,7 @@ export async function GET(
         return NextResponse.json({ error: 'Session not found' }, { status: 404 });
     }
 
-    if (rawSession.creator_id !== user.userId) {
+    if (rawSession.creator_id !== user.userId && user.role !== 'admin') {
         return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
 

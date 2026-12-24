@@ -5,6 +5,18 @@ export const FACE_MATCH_THRESHOLD = 0.38;
 export const MIN_COSINE_SIMILARITY = 0.86;
 export const DUPLICATE_FACE_THRESHOLD = 0.40;
 export const DUPLICATE_MIN_COSINE_SIMILARITY = 0.88;
+export const LIVENESS_CHALLENGE_TTL_SECONDS = 180;
+export const MIN_LIVENESS_EAR_DELTA = 0.045;
+export const MIN_LIVENESS_YAW_DELTA = 0.055;
+
+const consumedLivenessChallenges = new Map<string, number>();
+
+function pruneConsumedChallenges() {
+    const now = Math.floor(Date.now() / 1000);
+    consumedLivenessChallenges.forEach((exp, jti) => {
+        if (now > exp) consumedLivenessChallenges.delete(jti);
+    });
+}
 
 function getSigningSecret(): string {
     const raw = process.env.QR_SIGNING_SECRET || process.env.JWT_SECRET;
@@ -24,6 +36,118 @@ function signPayload(payloadObj: Record<string, unknown>): string {
         .update(payloadB64)
         .digest('base64url');
     return `${payloadB64}.${signature}`;
+}
+
+function verifySignedPayload(token: string): Record<string, unknown> | null {
+    if (!token || typeof token !== 'string') return null;
+    const parts = token.split('.');
+    if (parts.length !== 2) return null;
+    const [payloadB64, providedSig] = parts;
+    if (!payloadB64 || !providedSig) return null;
+
+    const expectedSig = crypto
+        .createHmac('sha256', getSigningSecret())
+        .update(payloadB64)
+        .digest('base64url');
+
+    const providedBuf = Buffer.from(providedSig, 'utf8');
+    const expectedBuf = Buffer.from(expectedSig, 'utf8');
+    if (providedBuf.length !== expectedBuf.length) return null;
+    if (!crypto.timingSafeEqual(providedBuf, expectedBuf)) return null;
+
+    try {
+        return JSON.parse(Buffer.from(payloadB64, 'base64url').toString('utf8')) as Record<string, unknown>;
+    } catch {
+        return null;
+    }
+}
+
+export interface LivenessTelemetry {
+    frameCount: number;
+    durationMs: number;
+    earDelta: number;
+    yawDelta: number;
+}
+
+export function createLivenessChallengeToken(params: {
+    studentId: string;
+    mode: 'register' | 'verify';
+}): { challengeToken: string; expiresInSeconds: number } {
+    const now = Math.floor(Date.now() / 1000);
+    return {
+        challengeToken: signPayload({
+            typ: 'liveness_challenge',
+            studentId: params.studentId.trim().toUpperCase(),
+            mode: params.mode,
+            iat: now,
+            exp: now + LIVENESS_CHALLENGE_TTL_SECONDS,
+            jti: crypto.randomBytes(12).toString('hex'),
+        }),
+        expiresInSeconds: LIVENESS_CHALLENGE_TTL_SECONDS,
+    };
+}
+
+export function verifyLivenessChallengeAndTelemetry(params: {
+    token: unknown;
+    studentId: string;
+    mode: 'register' | 'verify';
+    telemetry: unknown;
+    consume?: boolean;
+}): { valid: true } | { valid: false; reason: string } {
+    pruneConsumedChallenges();
+    if (typeof params.token !== 'string' || !params.token.trim()) {
+        return { valid: false, reason: 'Server liveness challenge token is required. Please retry the face scan.' };
+    }
+    const payload = verifySignedPayload(params.token.trim());
+    if (!payload || payload.typ !== 'liveness_challenge') {
+        return { valid: false, reason: 'Invalid liveness challenge token.' };
+    }
+    if (String(payload.studentId || '').trim().toUpperCase() !== params.studentId.trim().toUpperCase()) {
+        return { valid: false, reason: 'Liveness challenge belongs to a different student.' };
+    }
+    if (payload.mode !== params.mode) {
+        return { valid: false, reason: 'Liveness challenge mode mismatch.' };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp !== 'number' || now > payload.exp) {
+        return { valid: false, reason: 'Liveness challenge expired. Please retry the face scan.' };
+    }
+    const jti = typeof payload.jti === 'string' ? payload.jti : '';
+    if (!jti || consumedLivenessChallenges.has(jti)) {
+        return { valid: false, reason: 'Liveness challenge has already been used. Please retry the face scan.' };
+    }
+
+    const t = params.telemetry as Partial<LivenessTelemetry> | null;
+    if (
+        !t ||
+        typeof t !== 'object' ||
+        typeof t.frameCount !== 'number' ||
+        typeof t.durationMs !== 'number' ||
+        typeof t.earDelta !== 'number' ||
+        typeof t.yawDelta !== 'number' ||
+        !Number.isFinite(t.frameCount) ||
+        !Number.isFinite(t.durationMs) ||
+        !Number.isFinite(t.earDelta) ||
+        !Number.isFinite(t.yawDelta)
+    ) {
+        return { valid: false, reason: 'Valid facial liveness telemetry is required.' };
+    }
+
+    if (t.frameCount < 3 || t.durationMs < 400 || t.durationMs > LIVENESS_CHALLENGE_TTL_SECONDS * 1000) {
+        return { valid: false, reason: 'Live face capture duration or frame count was insufficient.' };
+    }
+
+    if (t.earDelta < MIN_LIVENESS_EAR_DELTA || t.yawDelta < MIN_LIVENESS_YAW_DELTA) {
+        return {
+            valid: false,
+            reason: 'Liveness check requires both an eye blink and slight head movement.',
+        };
+    }
+
+    if (params.consume !== false) {
+        consumedLivenessChallenges.set(jti, payload.exp);
+    }
+    return { valid: true };
 }
 
 export function validateFaceDescriptor(raw: unknown): number[] | null {

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
 import { getAuthAdmin } from '@/lib/auth';
-import { createSession, getSessionsWithCounts, updateSessionStatus, getRegistryFilterOptions, deleteAllSessionsByCreator } from '@/lib/db';
+import { createSession, finalizeSessionIfEnded, getSessionsWithCounts, getRegistryFilterOptions, deleteAllSessionsByCreator } from '@/lib/db';
 
 export async function GET() {
     const user = await getAuthAdmin();
@@ -13,10 +13,13 @@ export async function GET() {
     ]);
 
     const now = new Date();
-    for (const session of sessionsWithCounts) {
-        if (session.status === 'active' && session.expires_at && now > new Date(session.expires_at)) {
-            await updateSessionStatus(session.id, 'expired');
-            session.status = 'expired';
+    for (let i = 0; i < sessionsWithCounts.length; i++) {
+        const s = sessionsWithCounts[i];
+        if (s.status === 'active') {
+            const finalized = await finalizeSessionIfEnded(s, () => uuid(), now);
+            if (finalized.status !== s.status) {
+                sessionsWithCounts[i] = { ...s, status: finalized.status, closed_at: finalized.closed_at };
+            }
         }
     }
 

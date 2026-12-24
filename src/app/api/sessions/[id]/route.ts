@@ -12,6 +12,8 @@ import {
     upsertAttendanceStatusByAdmin,
     getStudentsMatchingSession,
     markRemainingClassStudentsAbsent,
+    hasSessionTargets,
+    doesStudentMatchSession,
 } from '@/lib/db';
 
 export async function GET(
@@ -74,7 +76,9 @@ export async function PATCH(
 
     const rawSession = await getSessionById(id);
     if (!rawSession) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
-    if (rawSession.creator_id !== user.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    if (rawSession.creator_id !== user.userId && user.role !== 'admin') {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
 
     const session = await finalizeSessionIfEnded(rawSession, () => uuid());
     if (user.role === 'teacher' && session.status !== 'active') {
@@ -112,7 +116,9 @@ export async function POST(
 
     const rawSession = await getSessionById(id);
     if (!rawSession) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
-    if (rawSession.creator_id !== user.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    if (rawSession.creator_id !== user.userId && user.role !== 'admin') {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
 
     const session = await finalizeSessionIfEnded(rawSession, () => uuid());
     if (user.role === 'teacher' && session.status !== 'active') {
@@ -146,6 +152,13 @@ export async function POST(
             return NextResponse.json({ error: 'Student ID not found in central registry.' }, { status: 404 });
         }
 
+        if (hasSessionTargets(session) && !doesStudentMatchSession(student, session)) {
+            return NextResponse.json(
+                { error: `Student ${student.student_id} (${student.class_name} ${student.division}) does not belong to this session's target class/division.` },
+                { status: 403 }
+            );
+        }
+
         const record = await upsertAttendanceStatusByAdmin(
             uuid(),
             session.id,
@@ -172,7 +185,9 @@ export async function DELETE(
 
     const rawSession = await getSessionById(id);
     if (!rawSession) return NextResponse.json({ error: 'Session not found' }, { status: 404 });
-    if (rawSession.creator_id !== user.userId) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    if (rawSession.creator_id !== user.userId && user.role !== 'admin') {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
 
     const session = await finalizeSessionIfEnded(rawSession, () => uuid());
     if (user.role === 'teacher' && session.status !== 'active') {

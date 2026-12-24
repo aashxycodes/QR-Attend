@@ -41,6 +41,8 @@ import {
     cosineSimilarity,
     distanceToConfidencePercent,
     createFaceProofToken,
+    createLivenessChallengeToken,
+    verifyLivenessChallengeAndTelemetry,
 } from '../src/lib/faceAuth';
 import {
     computeStudentAttendanceFromData,
@@ -699,4 +701,44 @@ test('Teacher attendance history calculates percentages from finalized sessions 
     assert.equal(tyBBundle.studentStats.length, 1);
     assert.equal(tyBBundle.studentStats[0].validSessionsCount, 0);
     assert.equal(tyBBundle.studentStats[0].attendancePercentage, 0);
+});
+
+test('Server-signed liveness challenge rejects spoofs, static photos, and token replays', () => {
+    const ch = createLivenessChallengeToken({ studentId: 'STU001', mode: 'verify' });
+
+    // 1. Static photo / insufficient telemetry fails
+    const noMotion = verifyLivenessChallengeAndTelemetry({
+        token: ch.challengeToken,
+        studentId: 'STU001',
+        mode: 'verify',
+        telemetry: { frameCount: 5, durationMs: 1200, earDelta: 0.01, yawDelta: 0.08 },
+    });
+    assert.equal(noMotion.valid, false);
+
+    // 2. Wrong student fails
+    const wrongStudent = verifyLivenessChallengeAndTelemetry({
+        token: ch.challengeToken,
+        studentId: 'STU999',
+        mode: 'verify',
+        telemetry: { frameCount: 5, durationMs: 1200, earDelta: 0.07, yawDelta: 0.08 },
+    });
+    assert.equal(wrongStudent.valid, false);
+
+    // 3. Valid blink + head turn succeeds and consumes challenge once
+    const valid = verifyLivenessChallengeAndTelemetry({
+        token: ch.challengeToken,
+        studentId: 'STU001',
+        mode: 'verify',
+        telemetry: { frameCount: 6, durationMs: 1500, earDelta: 0.07, yawDelta: 0.08 },
+    });
+    assert.equal(valid.valid, true);
+
+    // 4. Replay of same challenge token is rejected
+    const replay = verifyLivenessChallengeAndTelemetry({
+        token: ch.challengeToken,
+        studentId: 'STU001',
+        mode: 'verify',
+        telemetry: { frameCount: 6, durationMs: 1500, earDelta: 0.07, yawDelta: 0.08 },
+    });
+    assert.equal(replay.valid, false);
 });

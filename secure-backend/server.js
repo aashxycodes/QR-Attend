@@ -33,9 +33,9 @@ const allowedOrigins = process.env.CORS_ORIGIN
 
 app.use(cors({
     origin: function (origin, callback) {
-        // Allow requests with no origin (mobile apps, curl, Postman, server-to-server)
+        // Allow requests with no origin (server-to-server, curl, mobile apps)
         if (!origin) return callback(null, true);
-        if (allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+        if (allowedOrigins.includes(origin)) {
             return callback(null, true);
         }
         console.warn(`CORS blocked request from origin: ${origin}`);

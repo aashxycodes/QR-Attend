@@ -40,7 +40,13 @@ export async function POST(request: NextRequest) {
                 getStudentAccountById(normalizedId),
             ]);
 
+            const uniformMessage =
+                process.env.NODE_ENV !== 'production'
+                    ? 'If your Student ID and email match our records, a development reset code has been generated below.'
+                    : 'Automated email delivery is not configured in production. Ask your administrator to generate a 15-minute reset code from the Admin Panel, then enter it below.';
+
             if (
+                process.env.NODE_ENV !== 'production' &&
                 registered &&
                 account &&
                 registered.email &&
@@ -51,13 +57,13 @@ export async function POST(request: NextRequest) {
                 await setStudentResetToken(normalizedId, hashResetToken(rawCode), expiresAt);
 
                 return NextResponse.json({
-                    message: 'Reset code generated. Enter it below to set a new password.',
-                    ...(process.env.NODE_ENV !== 'production' ? { devResetCode: rawCode } : {}),
+                    message: uniformMessage,
+                    devResetCode: rawCode,
                 });
             }
 
             return NextResponse.json({
-                message: 'If your Student ID and email match our records, a reset code has been issued. You may also request a reset code from your administrator.',
+                message: uniformMessage,
             });
         }
 

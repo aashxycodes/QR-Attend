@@ -9,8 +9,10 @@ import {
     distanceToConfidencePercent,
     euclideanDistance,
     validateFaceDescriptor,
+    verifyLivenessChallengeAndTelemetry,
 } from '@/lib/faceAuth';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
+import { validateStudentSessionEligibility } from '@/lib/studentCheckin';
 
 export async function POST(request: NextRequest) {
     const auth = await getAuthStudent();
@@ -31,7 +33,6 @@ export async function POST(request: NextRequest) {
         const body = await request.json();
         const sessionId = typeof body.sessionId === 'string' ? body.sessionId.trim() : '';
         const descriptor = validateFaceDescriptor(body.descriptor);
-        const livenessPassed = body.livenessPassed === true;
 
         if (!sessionId) {
             return NextResponse.json({ error: 'Session ID is required.' }, { status: 400 });
@@ -41,8 +42,23 @@ export async function POST(request: NextRequest) {
             return NextResponse.json({ error: 'Invalid face descriptor.' }, { status: 400 });
         }
 
-        if (!livenessPassed) {
-            return NextResponse.json({ error: 'Live facial liveness check did not pass.' }, { status: 403 });
+        const livenessCheck = verifyLivenessChallengeAndTelemetry({
+            token: body.challengeToken,
+            studentId: auth.studentId,
+            mode: 'verify',
+            telemetry: body.telemetry,
+        });
+
+        if (!livenessCheck.valid) {
+            return NextResponse.json({ error: livenessCheck.reason }, { status: 403 });
+        }
+
+        const eligibility = await validateStudentSessionEligibility({
+            studentId: auth.studentId,
+            sessionId,
+        });
+        if (!eligibility.ok) {
+            return NextResponse.json({ error: eligibility.message }, { status: eligibility.status });
         }
 
         const account = await getStudentAccountById(auth.studentId);

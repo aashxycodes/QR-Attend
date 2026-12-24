@@ -59,9 +59,10 @@ function AttendContent() {
     const [matchConfidence, setMatchConfidence] = useState<number | null>(null);
     const [success, setSuccess] = useState(false);
     const [error, setError] = useState('');
+    const [enrolledJustNow, setEnrolledJustNow] = useState(false);
     const [requiresLogin, setRequiresLogin] = useState(false);
 
-    const loadState = useCallback(async () => {
+    const loadState = useCallback(async (justEnrolled = false) => {
         try {
             const [sessionRes, authRes] = await Promise.all([
                 fetch(`/api/sessions/${sessionId}`),
@@ -107,6 +108,12 @@ function AttendContent() {
                     return;
                 }
                 if (!checkRes.ok || !checkJson.qrGrantToken) {
+                    if (justEnrolled) {
+                        setQrGrantToken('');
+                        setEnrolledJustNow(true);
+                        setError('');
+                        return;
+                    }
                     setError(
                         checkJson.message ||
                         checkJson.error ||
@@ -114,6 +121,7 @@ function AttendContent() {
                     );
                     return;
                 }
+                setEnrolledJustNow(false);
                 setQrGrantToken(checkJson.qrGrantToken);
             }
         } catch {
@@ -260,6 +268,13 @@ function AttendContent() {
                     </p>
                 )}
 
+                {enrolledJustNow && !qrGrantToken && (
+                    <div className="alert alert-success mt-16">
+                        <span className="alert-icon"><CircleCheck size={16} /></span>
+                        Face ID enrolled! Because the previous QR link expired while enrolling, tap Open QR Scanner below to scan the live QR on screen.
+                    </div>
+                )}
+
                 {error && (
                     <div className="alert alert-error mt-16">
                         <span className="alert-icon"><AlertTriangle size={16} /></span>
@@ -309,7 +324,7 @@ function AttendContent() {
                     const currentMode = faceModalMode;
                     setFaceModalMode(null);
                     if (currentMode === 'register') {
-                        await loadState();
+                        await loadState(true);
                     } else if (res.biometricProofToken) {
                         await handleMarkWithFaceProof(res.biometricProofToken, res.confidence);
                     }

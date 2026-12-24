@@ -27,12 +27,9 @@ export async function getAuthUser(): Promise<AuthTokenPayload | null> {
 
     // Verify account still exists and is active so disabled/deleted users lose access immediately
     const dbUser = await getUserById(payload.userId);
-    if (!dbUser) return null;
+    if (!dbUser || dbUser.is_active === false) return null;
 
     const effectiveRole = resolveEffectiveRole(dbUser.role, dbUser.teacher_id);
-    if (effectiveRole === 'teacher' && dbUser.is_active === false) {
-        return null;
-    }
 
     return {
         userId: dbUser.id,

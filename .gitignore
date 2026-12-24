@@ -25,5 +25,6 @@ secure-backend/node_modules/
 # typescript
 *.tsbuildinfo
 next-env.d.ts
+.test-dist/
 
 # hello

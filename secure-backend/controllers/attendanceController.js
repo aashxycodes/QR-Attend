@@ -2,7 +2,9 @@ const supabase = require('../config/supabaseClient');
 const { v4: uuidv4 } = require('uuid');
 const {
     verifyQrToken,
+    verifyQrGrantToken,
     verifyBiometricProofToken,
+    institutionDateTimeToUtcDate,
     hashDeviceId,
 } = require('../utils/qrSecurity');
 
@@ -47,8 +49,23 @@ async function fetchActiveSession(sessionId) {
         return { errorStatus: 403, errorMessage: 'This session is closed and no longer accepting attendance.' };
     }
 
-    if (activeSession.expires_at && new Date() > new Date(activeSession.expires_at)) {
+    const now = new Date();
+    if (activeSession.lecture_date && activeSession.start_time) {
+        const startUtc = institutionDateTimeToUtcDate(activeSession.lecture_date, activeSession.start_time);
+        if (startUtc && now.getTime() < startUtc.getTime()) {
+            return { errorStatus: 403, errorMessage: `Attendance will be available when the lecture begins (${activeSession.start_time}).` };
+        }
+    }
+
+    if (activeSession.expires_at && now > new Date(activeSession.expires_at)) {
         return { errorStatus: 403, errorMessage: 'Session expired. Attendance is closed.' };
+    }
+
+    if (activeSession.lecture_date && activeSession.end_time) {
+        const endUtc = institutionDateTimeToUtcDate(activeSession.lecture_date, activeSession.end_time);
+        if (endUtc && now.getTime() >= endUtc.getTime()) {
+            return { errorStatus: 403, errorMessage: 'Scheduled lecture has ended. Attendance is closed.' };
+        }
     }
 
     return { session: activeSession };
@@ -63,23 +80,44 @@ exports.markAttendance = async (req, res) => {
         const studentId = req.authStudent.studentId;
         const studentName = req.authStudent.fullName;
 
-        const { qrToken, biometricProofToken, deviceId } = req.body;
+        const { qrToken, qrGrantToken, biometricProofToken, deviceId } = req.body;
         let resolvedSessionId = req.body.sessionId ? String(req.body.sessionId).trim() : '';
         const ipAddress = req.ip || req.headers['x-forwarded-for'] || req.connection?.remoteAddress || 'unknown';
         const deviceHash = hashDeviceId(deviceId);
 
         console.log(`[ATTENDANCE ATTEMPT] IP: ${ipAddress} | AuthStudent: ${studentId}`);
 
-        const qrCheck = verifyQrToken(qrToken, resolvedSessionId || undefined);
-        if (!qrCheck.valid) {
-            return res.status(403).json({
-                status: 'error',
-                message: qrCheck.reason,
-            });
+        let consumedGrantJti = null;
+        let consumedGrantExp = null;
+
+        if (qrGrantToken) {
+            const grantCheck = verifyQrGrantToken(qrGrantToken, studentId, resolvedSessionId || undefined);
+            if (!grantCheck.valid) {
+                return res.status(403).json({
+                    status: 'error',
+                    message: grantCheck.reason,
+                });
+            }
+            const gKey = `grant:${grantCheck.payload.jti}`;
+            if (usedTokens.has(gKey)) {
+                return res.status(409).json({
+                    status: 'error',
+                    message: 'This QR check-in has already been used. Please scan again.',
+                });
+            }
+            resolvedSessionId = grantCheck.payload.sid;
+            consumedGrantJti = gKey;
+            consumedGrantExp = grantCheck.payload.exp;
+        } else {
+            const qrCheck = verifyQrToken(qrToken, resolvedSessionId || undefined);
+            if (!qrCheck.valid) {
+                return res.status(403).json({
+                    status: 'error',
+                    message: qrCheck.reason,
+                });
+            }
+            resolvedSessionId = qrCheck.payload.sid;
         }
-        resolvedSessionId = qrCheck.payload.sid;
-        const consumedJti = `qr:${qrCheck.payload.jti}`;
-        const consumedExp = qrCheck.payload.exp;
 
         // Verify student exists in central registry
         const { data: registeredStudent, error: regError } = await supabase
@@ -260,8 +298,8 @@ exports.markAttendance = async (req, res) => {
 
         const attendanceRecord = insertResult.data;
 
-        if (consumedJti && consumedExp && consumedJti.startsWith('ch:')) {
-            usedTokens.set(consumedJti, consumedExp);
+        if (consumedGrantJti && consumedGrantExp) {
+            usedTokens.set(consumedGrantJti, consumedGrantExp);
         }
         if (req._consumedBioJti && req._consumedBioExp) {
             usedTokens.set(req._consumedBioJti, req._consumedBioExp);

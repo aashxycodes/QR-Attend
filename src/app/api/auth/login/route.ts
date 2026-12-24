@@ -31,9 +31,9 @@ export async function POST(request: NextRequest) {
         }
 
         const effectiveRole = resolveEffectiveRole(user.role, user.teacher_id);
-        if (effectiveRole === 'teacher' && user.is_active === false) {
+        if (user.is_active === false) {
             return NextResponse.json(
-                { error: 'Teacher account is deactivated. Contact your administrator.' },
+                { error: 'Account is deactivated. Contact your administrator.' },
                 { status: 403 }
             );
         }

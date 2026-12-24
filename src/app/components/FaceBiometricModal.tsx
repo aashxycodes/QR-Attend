@@ -77,14 +77,18 @@ export default function FaceBiometricModal({
         let baselineYaw: number | null = null;
         let minEar = 1;
         let maxEar = 0;
+        let maxYawDelta = 0;
+        let livenessFrames = 0;
+        let livenessStartMs: number | null = null;
         let livenessConfirmed = false;
+        let challengeToken = '';
 
         (async () => {
             try {
                 setStageText('Starting front camera & loading AI models...');
                 setSubText('Allow camera access while neural weights initialize.');
 
-                const [stream] = await Promise.all([
+                const [stream, challengeRes] = await Promise.all([
                     navigator.mediaDevices.getUserMedia({
                         video: {
                             facingMode: 'user',
@@ -93,6 +97,7 @@ export default function FaceBiometricModal({
                         },
                         audio: false,
                     }),
+                    fetch(`/api/student/face/challenge?mode=${encodeURIComponent(mode)}`, { cache: 'no-store' }),
                     ensureFaceModelsLoaded(),
                 ]);
 
@@ -100,6 +105,14 @@ export default function FaceBiometricModal({
                     stream.getTracks().forEach((t) => t.stop());
                     return;
                 }
+
+                const challengeData = await challengeRes.json().catch(() => ({}));
+                if (!challengeRes.ok || typeof challengeData.challengeToken !== 'string') {
+                    stream.getTracks().forEach((t) => t.stop());
+                    setError(challengeData.error || 'Could not start server liveness challenge. Please sign in and retry.');
+                    return;
+                }
+                challengeToken = challengeData.challengeToken;
 
                 streamRef.current = stream;
                 if (videoRef.current) {
@@ -111,8 +124,8 @@ export default function FaceBiometricModal({
                     setStageText('Ready for permanent Face ID enrollment');
                     setSubText('Ensure ONLY your face is visible in the oval, then click Start Enrollment.');
                 } else {
-                    setStageText('Look directly at the camera');
-                    setSubText('Blink naturally or slightly turn your head to confirm a live face.');
+                    setStageText('Step 1/2: Confirm live presence');
+                    setSubText('Blink naturally AND turn your head slightly left or right.');
                 }
 
                 timerRef.current = setInterval(async () => {
@@ -140,21 +153,32 @@ export default function FaceBiometricModal({
                         }
 
                         if (baselineYaw === null) baselineYaw = analysis.noseYawRatio;
+                        if (livenessStartMs === null) livenessStartMs = Date.now();
+                        livenessFrames += 1;
 
                         minEar = Math.min(minEar, analysis.ear);
                         maxEar = Math.max(maxEar, analysis.ear);
+                        const earDelta = maxEar - minEar;
+                        maxYawDelta = Math.max(maxYawDelta, Math.abs(analysis.noseYawRatio - baselineYaw));
 
-                        const blinked = maxEar - minEar >= 0.05;
-                        const turnedHead = Math.abs(analysis.noseYawRatio - baselineYaw) >= 0.07;
+                        const blinked = earDelta >= 0.05;
+                        const turnedHead = maxYawDelta >= 0.06;
 
                         if (!livenessConfirmed) {
-                            if (blinked || turnedHead) {
+                            if (blinked && turnedHead) {
                                 livenessConfirmed = true;
                                 setLivenessReady(true);
                                 setStageText('Liveness confirmed — extracting face ID...');
+                                setSubText('Look straight at the camera and hold steady.');
+                            } else if (blinked && !turnedHead) {
+                                setStageText('Step 2/2: Turn head slightly');
+                                setSubText('Blink detected! Now gently turn your head slightly left or right.');
+                            } else if (!blinked && turnedHead) {
+                                setStageText('Step 2/2: Blink once naturally');
+                                setSubText('Head movement detected! Now blink your eyes once naturally.');
                             } else {
-                                setStageText('Confirming live face...');
-                                setSubText('Please blink once or slightly turn your head.');
+                                setStageText('Confirming live face (Blink + Head Turn)...');
+                                setSubText('Blink naturally AND turn your head slightly to verify you are live.');
                             }
                             return;
                         }
@@ -194,10 +218,16 @@ export default function FaceBiometricModal({
                         submittingRef.current = true;
 
                         const endpoint = mode === 'register' ? '/api/student/face/register' : '/api/student/face/verify';
+                        const telemetry = {
+                            frameCount: livenessFrames,
+                            durationMs: livenessStartMs ? Date.now() - livenessStartMs : 0,
+                            earDelta: Number((maxEar - minEar).toFixed(4)),
+                            yawDelta: Number(maxYawDelta.toFixed(4)),
+                        };
                         const payload =
                             mode === 'register'
-                                ? { descriptor: averaged, livenessPassed: true }
-                                : { sessionId, descriptor: averaged, livenessPassed: true };
+                                ? { descriptor: averaged, challengeToken, telemetry }
+                                : { sessionId, descriptor: averaged, challengeToken, telemetry };
 
                         const res = await fetch(endpoint, {
                             method: 'POST',
@@ -379,8 +409,8 @@ export default function FaceBiometricModal({
                             onClick={() => {
                                 captureArmedRef.current = true;
                                 setCaptureArmed(true);
-                                setStageText('Confirming live face...');
-                                setSubText('Please blink once or slightly turn your head.');
+                                setStageText('Confirming live face (Blink + Head Turn)...');
+                                setSubText('Please blink once AND slightly turn your head.');
                             }}
                         >
                             Start Enrollment Scan

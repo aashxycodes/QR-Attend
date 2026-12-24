@@ -7,12 +7,22 @@ import {
 } from '@/lib/db';
 import { hashPassword } from '@/lib/auth';
 import { createStudentToken } from '@/lib/studentAuth';
+import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 function normalizeName(name: string): string {
     return name.trim().toLowerCase().replace(/\s+/g, ' ');
 }
 
 export async function POST(request: NextRequest) {
+    const ip = getClientIp(request);
+    const limit = checkRateLimit(`student-register:${ip}`, 10, 15 * 60 * 1000);
+    if (!limit.allowed) {
+        return NextResponse.json(
+            { error: `Too many registration attempts. Retry in ${limit.retryAfterSeconds}s.` },
+            { status: 429 }
+        );
+    }
+
     try {
         const { studentId, fullName, password, confirmPassword } = await request.json();
 
@@ -40,16 +50,9 @@ export async function POST(request: NextRequest) {
         const normalizedId = normalizeStudentId(String(studentId));
         const registered = await getRegisteredStudentById(normalizedId);
 
-        if (!registered) {
+        if (!registered || normalizeName(String(fullName)) !== normalizeName(registered.full_name)) {
             return NextResponse.json(
-                { error: 'Student ID was not found in the central student registry. Contact your administrator.' },
-                { status: 404 }
-            );
-        }
-
-        if (normalizeName(String(fullName)) !== normalizeName(registered.full_name)) {
-            return NextResponse.json(
-                { error: 'Full Name does not match the registered name for this Student ID.' },
+                { error: 'Student ID or Full Name does not match the central student registry. Contact your administrator.' },
                 { status: 403 }
             );
         }

@@ -121,6 +121,68 @@ function verifyBiometricProofToken(token, expectedStudentId, expectedSessionId) 
     };
 }
 
+function verifyQrGrantToken(token, expectedStudentId, expectedSessionId) {
+    const payload = verifySignedToken(token);
+    if (!payload || payload.typ !== 'qr_grant' || typeof payload.sid !== 'string') {
+        return { valid: false, reason: 'Invalid QR verification grant.' };
+    }
+    if (String(payload.studentId || '').trim().toUpperCase() !== String(expectedStudentId || '').trim().toUpperCase()) {
+        return { valid: false, reason: 'QR verification belongs to a different student.' };
+    }
+    if (expectedSessionId && payload.sid !== expectedSessionId) {
+        return { valid: false, reason: 'QR verification does not match this session.' };
+    }
+    const now = Math.floor(Date.now() / 1000);
+    if (typeof payload.exp !== 'number' || now > payload.exp) {
+        return { valid: false, reason: 'QR check-in window expired. Please scan the live QR code on screen.' };
+    }
+    if (!payload.jti) {
+        return { valid: false, reason: 'Malformed QR verification grant.' };
+    }
+    return { valid: true, payload };
+}
+
+function getInstitutionTimezone() {
+    return (process.env.INSTITUTION_TIMEZONE || process.env.NEXT_PUBLIC_INSTITUTION_TIMEZONE || 'Asia/Kolkata').trim();
+}
+
+function institutionDateTimeToUtcDate(dateStr, timeStr) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(dateStr || '')) || !/^\d{1,2}:\d{2}/.test(String(timeStr || ''))) {
+        return null;
+    }
+    const [y, m, d] = dateStr.split('-').map(Number);
+    const [hh, mm] = String(timeStr).split(':').map(Number);
+    const tz = getInstitutionTimezone();
+    const targetWallUtc = Date.UTC(y, m - 1, d, hh, mm, 0);
+    let guess = targetWallUtc;
+    const fmt = new Intl.DateTimeFormat('en-CA', {
+        timeZone: tz,
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: false,
+    });
+    for (let i = 0; i < 3; i++) {
+        const parts = Object.fromEntries(fmt.formatToParts(new Date(guess)).map((p) => [p.type, p.value]));
+        const renderedHour = parts.hour === '24' ? 0 : Number(parts.hour);
+        const wallUtc = Date.UTC(
+            Number(parts.year),
+            Number(parts.month) - 1,
+            Number(parts.day),
+            renderedHour,
+            Number(parts.minute),
+            Number(parts.second)
+        );
+        const diff = targetWallUtc - wallUtc;
+        if (diff === 0) break;
+        guess += diff;
+    }
+    return new Date(guess);
+}
+
 function hashDeviceId(deviceId) {
     return crypto.createHash('sha256').update(String(deviceId)).digest('hex');
 }
@@ -129,6 +191,8 @@ module.exports = {
     QR_TOKEN_TTL_SECONDS,
     verifyStudentAuthToken,
     verifyQrToken,
+    verifyQrGrantToken,
     verifyBiometricProofToken,
+    institutionDateTimeToUtcDate,
     hashDeviceId,
 };

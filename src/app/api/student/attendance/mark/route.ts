@@ -74,7 +74,6 @@ export async function POST(request: NextRequest) {
         const configuredBackendUrl = (process.env.SECURE_BACKEND_URL || '').trim().replace(/\/$/, '');
         const shouldTryRemoteBackend =
             Boolean(configuredBackendUrl) &&
-            !qrGrantToken &&
             !(process.env.NODE_ENV === 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)/i.test(configuredBackendUrl));
 
         if (shouldTryRemoteBackend) {
@@ -92,6 +91,7 @@ export async function POST(request: NextRequest) {
                     body: JSON.stringify({
                         sessionId: sessionIdInput,
                         qrToken,
+                        qrGrantToken,
                         deviceId,
                         biometricProofToken,
                     }),

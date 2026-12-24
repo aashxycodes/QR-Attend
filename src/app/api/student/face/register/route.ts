@@ -9,6 +9,7 @@ import {
 import {
     isDuplicateFaceMatch,
     validateFaceDescriptor,
+    verifyLivenessChallengeAndTelemetry,
 } from '@/lib/faceAuth';
 
 export const dynamic = 'force-dynamic';
@@ -38,7 +39,6 @@ export async function POST(request: NextRequest) {
     try {
         const body = await request.json();
         const descriptor = validateFaceDescriptor(body.descriptor);
-        const livenessPassed = body.livenessPassed === true;
 
         if (!descriptor) {
             return NextResponse.json(
@@ -47,9 +47,16 @@ export async function POST(request: NextRequest) {
             );
         }
 
-        if (!livenessPassed) {
+        const livenessCheck = verifyLivenessChallengeAndTelemetry({
+            token: body.challengeToken,
+            studentId: auth.studentId,
+            mode: 'register',
+            telemetry: body.telemetry,
+        });
+
+        if (!livenessCheck.valid) {
             return NextResponse.json(
-                { error: 'Live facial liveness check must pass before enrolling your face ID.' },
+                { error: livenessCheck.reason },
                 { status: 400 }
             );
         }
