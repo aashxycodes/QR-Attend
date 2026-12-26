@@ -1,7 +1,6 @@
 'use client';
 
 import { useState } from 'react';
-import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { ClipboardCheck, Eye, EyeOff, ArrowRight, AlertTriangle } from '../components/Icons';
 
@@ -14,7 +13,6 @@ export default function LoginPage() {
     const [error, setError] = useState('');
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
-    const router = useRouter();
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault();
@@ -39,9 +37,9 @@ export default function LoginPage() {
             }
 
             if (data.user?.role === 'teacher') {
-                router.push('/teacher/dashboard');
+                window.location.assign('/teacher/dashboard');
             } else {
-                router.push('/dashboard');
+                window.location.assign('/dashboard');
             }
         } catch {
             setError('Network error. Please try again.');

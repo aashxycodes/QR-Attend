@@ -1,3 +1,5 @@
+const isDev = process.env.NODE_ENV !== 'production';
+
 const securityHeaders = [
     { key: 'X-Content-Type-Options', value: 'nosniff' },
     { key: 'X-Frame-Options', value: 'DENY' },
@@ -11,7 +13,9 @@ const securityHeaders = [
             "style-src 'self' 'unsafe-inline'",
             "img-src 'self' data: blob: https:",
             "font-src 'self' data:",
-            "connect-src 'self' https://*.supabase.co",
+            isDev
+                ? "connect-src 'self' ws: wss: https://*.supabase.co"
+                : "connect-src 'self' https://*.supabase.co",
             "object-src 'none'",
             "frame-ancestors 'none'",
             "base-uri 'self'",
