@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthTeacher } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { deleteTimetableOverride } from '@/lib/db';
 
 export async function DELETE(
-    _request: NextRequest,
+    request: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const auth = await getAuthTeacher();
     if (!auth) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

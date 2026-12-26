@@ -1,15 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthTeacher } from '@/lib/auth';
+import { toCsvRow } from '@/lib/csv';
 import { getTeacherHistoryBundle } from '@/lib/db';
-
-function csvEscape(value: string | number): string {
-    const str = String(value ?? '');
-    const formulaSafe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
-    if (/[",\r\n]/.test(formulaSafe) || formulaSafe !== str) {
-        return `"${formulaSafe.replace(/"/g, '""')}"`;
-    }
-    return formulaSafe;
-}
 
 export async function GET(request: NextRequest) {
     const auth = await getAuthTeacher();
@@ -36,68 +28,68 @@ export async function GET(request: NextRequest) {
             ];
 
             for (const stat of bundle.studentStats) {
-                lines.push([
-                    csvEscape('Summary'),
-                    csvEscape(stat.studentId),
-                    csvEscape(stat.fullName),
-                    csvEscape(stat.className),
-                    csvEscape(stat.division),
-                    csvEscape(stat.presentCount),
-                    csvEscape(stat.validSessionsCount),
-                    csvEscape(`${stat.attendancePercentage}%`),
+                lines.push(toCsvRow([
+                    'Summary',
+                    stat.studentId,
+                    stat.fullName,
+                    stat.className,
+                    stat.division,
+                    stat.presentCount,
+                    stat.validSessionsCount,
+                    `${stat.attendancePercentage}%`,
                     '',
                     '',
                     '',
-                    csvEscape(auth.assignedSubject ? `${auth.assignedSubject.subjectName} (${auth.assignedSubject.subjectCode})` : ''),
+                    auth.assignedSubject ? `${auth.assignedSubject.subjectName} (${auth.assignedSubject.subjectCode})` : '',
                     '',
                     '',
                     '',
                     '',
-                ].join(','));
+                ]));
             }
 
             for (const s of bundle.sessions) {
                 const timeRange = s.startTime && s.endTime ? `${s.startTime}-${s.endTime}` : '';
                 const subjDisplay = s.subjectCode ? `${s.subject} (${s.subjectCode})` : s.subject;
                 if (s.attendees.length === 0) {
-                    lines.push([
-                        csvEscape('Lecture'),
+                    lines.push(toCsvRow([
+                        'Lecture',
                         '',
                         '',
-                        csvEscape(s.className),
-                        csvEscape(s.division),
+                        s.className,
+                        s.division,
                         '',
                         '',
                         '',
-                        csvEscape(s.date),
-                        csvEscape(timeRange),
-                        csvEscape(s.room),
-                        csvEscape(subjDisplay),
-                        csvEscape(s.status),
+                        s.date,
+                        timeRange,
+                        s.room,
+                        subjDisplay,
+                        s.status,
                         'no_records',
                         '',
                         '',
-                    ].join(','));
+                    ]));
                 } else {
                     for (const a of s.attendees) {
-                        lines.push([
-                            csvEscape('Lecture'),
-                            csvEscape(a.student_id),
-                            csvEscape(a.student_name),
-                            csvEscape(s.className),
-                            csvEscape(s.division),
+                        lines.push(toCsvRow([
+                            'Lecture',
+                            a.student_id,
+                            a.student_name,
+                            s.className,
+                            s.division,
                             '',
                             '',
                             '',
-                            csvEscape(s.date),
-                            csvEscape(timeRange),
-                            csvEscape(s.room),
-                            csvEscape(subjDisplay),
-                            csvEscape(s.status),
-                            csvEscape(a.status === 'absent' ? 'absent' : 'present'),
-                            csvEscape(a.verification_method || ''),
-                            csvEscape(a.marked_at),
-                        ].join(','));
+                            s.date,
+                            timeRange,
+                            s.room,
+                            subjDisplay,
+                            s.status,
+                            a.status === 'absent' ? 'absent' : 'present',
+                            a.verification_method || '',
+                            a.marked_at,
+                        ]));
                     }
                 }
             }

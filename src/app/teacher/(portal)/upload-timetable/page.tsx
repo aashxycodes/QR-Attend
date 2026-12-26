@@ -13,6 +13,7 @@ import {
 } from '@/app/components/Icons';
 import { useTeacherPortal } from '../layout';
 import { TIMETABLE_CSV_TEMPLATE, type ValidatedTimetableRow } from '@/lib/timetable';
+import { toCsvRow } from '@/lib/csv';
 
 interface PreviewSummary {
     total: number;
@@ -28,8 +29,8 @@ export default function UploadTimetablePage() {
     const assignedTemplate = assigned
         ? [
             'day,subject,class,division,startTime,endTime,room,subjectCode',
-            `Monday,${assigned.subjectName},TY,A,09:00,10:00,Room 101,${assigned.subjectCode}`,
-            `Tuesday,${assigned.subjectName},TY,B,10:00,11:00,Room 102,${assigned.subjectCode}`,
+            toCsvRow(['Monday', assigned.subjectName, 'TY', 'A', '09:00', '10:00', 'Room 101', assigned.subjectCode]),
+            toCsvRow(['Tuesday', assigned.subjectName, 'TY', 'B', '10:00', '11:00', 'Room 102', assigned.subjectCode]),
         ].join('\n')
         : TIMETABLE_CSV_TEMPLATE;
     const [csvText, setCsvText] = useState('');

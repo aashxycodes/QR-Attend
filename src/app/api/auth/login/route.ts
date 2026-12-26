@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getUserByEmail } from '@/lib/db';
 import { verifyPassword, createToken, resolveEffectiveRole } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 export async function POST(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const ip = getClientIp(request);
     const limit = checkRateLimit(`auth-login:${ip}`, 20, 15 * 60 * 1000);
     if (!limit.allowed) {

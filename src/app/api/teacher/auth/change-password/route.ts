@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthTeacher, hashPassword, verifyPassword } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { getUserById, updateUserPasswordById } from '@/lib/db';
 
 export async function POST(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const auth = await getAuthTeacher();
     if (!auth) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

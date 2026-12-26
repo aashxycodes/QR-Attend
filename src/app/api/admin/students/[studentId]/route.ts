@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthAdmin } from '@/lib/auth';
-import { updateRegisteredStudent, deleteRegisteredStudent } from '@/lib/db';
+import { requireSameOrigin } from '@/lib/csrf';
+import { normalizeStudentId, updateRegisteredStudent, deleteRegisteredStudent } from '@/lib/db';
 
 export async function PATCH(
     request: NextRequest,
     { params }: { params: Promise<{ studentId: string }> }
 ) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getAuthAdmin();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -13,9 +17,22 @@ export async function PATCH(
 
     try {
         const { studentId } = await params;
+        const decodedId = normalizeStudentId(decodeURIComponent(studentId));
         const body = await request.json();
 
-        const updated = await updateRegisteredStudent(decodeURIComponent(studentId), {
+        const requestedIdRaw =
+            body.studentId !== undefined ? body.studentId : body.student_id;
+        if (requestedIdRaw !== undefined) {
+            const requestedNormalized = normalizeStudentId(String(requestedIdRaw));
+            if (requestedNormalized !== decodedId) {
+                return NextResponse.json(
+                    { error: 'Student ID is immutable and cannot be renamed once created.' },
+                    { status: 400 }
+                );
+            }
+        }
+
+        const updated = await updateRegisteredStudent(decodedId, {
             fullName: body.fullName,
             className: body.className,
             division: body.division,
@@ -32,9 +49,12 @@ export async function PATCH(
 }
 
 export async function DELETE(
-    _request: NextRequest,
+    request: NextRequest,
     { params }: { params: Promise<{ studentId: string }> }
 ) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getAuthAdmin();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

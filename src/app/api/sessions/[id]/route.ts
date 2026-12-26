@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
 import { getAuthUser } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import {
     finalizeSessionIfEnded,
     getSessionById,
@@ -70,6 +71,9 @@ export async function PATCH(
     request: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const { id } = await params;
     const user = await getAuthUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -110,6 +114,9 @@ export async function POST(
     request: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const { id } = await params;
     const user = await getAuthUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -176,9 +183,12 @@ export async function POST(
 }
 
 export async function DELETE(
-    _request: NextRequest,
+    request: NextRequest,
     { params }: { params: Promise<{ id: string }> }
 ) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const { id } = await params;
     const user = await getAuthUser();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

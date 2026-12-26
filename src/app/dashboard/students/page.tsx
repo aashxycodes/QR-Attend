@@ -623,7 +623,7 @@ export default function AdminStudentsPage() {
                     <div className="modal">
                         <h2>Student Reset Code</h2>
                         <p style={{ fontSize: '0.875rem', color: 'var(--text-secondary)', marginBottom: 14 }}>
-                            Share this 15-minute one-time reset code with <strong>{resetResult.studentId}</strong> for <code style={{ fontFamily: 'var(--font-mono)' }}>/student/forgot-password</code>:
+                            Share this 15-minute one-time reset code with <strong>{resetResult.studentId}</strong>.
                         </p>
                         <div style={{
                             padding: 16,

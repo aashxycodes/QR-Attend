@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
 import { createUser, getUserByEmail, hasAnyAdminUser } from '@/lib/db';
 import { getAuthAdmin, hashPassword, createToken } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 function timingSafeMatch(provided: string, expected: string): boolean {
@@ -13,6 +14,9 @@ function timingSafeMatch(provided: string, expected: string): boolean {
 }
 
 export async function POST(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const ip = getClientIp(request);
     const limit = checkRateLimit(`admin-reg:${ip}`, 10, 15 * 60 * 1000);
     if (!limit.allowed) {

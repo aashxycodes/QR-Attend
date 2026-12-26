@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { v4 as uuid } from 'uuid';
 import { getAuthAdmin } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { createSession, finalizeSessionIfEnded, getSessionsWithCounts, getRegistryFilterOptions, deleteAllSessionsByCreator } from '@/lib/db';
 
 export async function GET() {
@@ -31,6 +32,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getAuthAdmin();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 
@@ -77,7 +81,10 @@ export async function POST(request: NextRequest) {
     }
 }
 
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getAuthAdmin();
     if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
 

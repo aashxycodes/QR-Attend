@@ -1,6 +1,10 @@
-import { NextResponse } from 'next/server';
+import { NextRequest, NextResponse } from 'next/server';
+import { requireSameOrigin } from '@/lib/csrf';
 
-export async function POST() {
+export async function POST(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const response = NextResponse.json({ message: 'Logged out' });
     response.cookies.set('auth-token', '', {
         httpOnly: true,

@@ -7,6 +7,7 @@ import {
 } from '@/lib/db';
 import { hashPassword } from '@/lib/auth';
 import { createStudentToken } from '@/lib/studentAuth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 function normalizeName(name: string): string {
@@ -14,6 +15,9 @@ function normalizeName(name: string): string {
 }
 
 export async function POST(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const ip = getClientIp(request);
     const limit = checkRateLimit(`student-register:${ip}`, 10, 15 * 60 * 1000);
     if (!limit.allowed) {

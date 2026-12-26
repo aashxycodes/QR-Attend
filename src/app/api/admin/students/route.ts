@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthAdmin } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import {
     listRegisteredStudents,
     createRegisteredStudent,
@@ -19,6 +20,9 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getAuthAdmin();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -87,7 +91,10 @@ export async function POST(request: NextRequest) {
     }
 }
 
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getAuthAdmin();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

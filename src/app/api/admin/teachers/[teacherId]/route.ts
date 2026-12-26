@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthAdmin, hashPassword } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import {
     getSubjectById,
     getTeacherByTeacherId,
@@ -11,6 +12,9 @@ export async function PATCH(
     request: NextRequest,
     { params }: { params: Promise<{ teacherId: string }> }
 ) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const admin = await getAuthAdmin();
     if (!admin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -81,9 +85,12 @@ export async function PATCH(
 }
 
 export async function DELETE(
-    _request: NextRequest,
+    request: NextRequest,
     { params }: { params: Promise<{ teacherId: string }> }
 ) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const admin = await getAuthAdmin();
     if (!admin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

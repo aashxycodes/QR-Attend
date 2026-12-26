@@ -1,11 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthAdmin } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { clearStudentFaceDescriptor, getStudentAccountById, normalizeStudentId } from '@/lib/db';
 
 export async function POST(
-    _request: NextRequest,
+    request: NextRequest,
     { params }: { params: Promise<{ studentId: string }> }
 ) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const admin = await getAuthAdmin();
     if (!admin) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

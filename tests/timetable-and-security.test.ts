@@ -45,6 +45,13 @@ import {
     verifyLivenessChallengeAndTelemetry,
 } from '../src/lib/faceAuth';
 import {
+    verifySameOriginRequest,
+} from '../src/lib/csrf';
+import {
+    csvCell,
+    toCsvRow,
+} from '../src/lib/csv';
+import {
     computeStudentAttendanceFromData,
     computeTeacherHistoryFromData,
     type Attendee,
@@ -750,4 +757,39 @@ test('resolveEffectiveRole fails closed to teacher for non-admin or teacherId ro
     assert.equal(resolveEffectiveRole('teacher', null), 'teacher');
     assert.equal(resolveEffectiveRole('student', null), 'teacher');
     assert.equal(resolveEffectiveRole(undefined, undefined), 'teacher');
+});
+
+test('CSRF helper verifies Origin and Referer against Host for mutating methods', () => {
+    const makeReq = (method: string, headersMap: Record<string, string>) => ({
+        method,
+        headers: new Headers(headersMap),
+        nextUrl: { host: 'attendx.example.com' } as unknown as URL,
+    }) as unknown as Parameters<typeof verifySameOriginRequest>[0];
+
+    // Safe GET always allowed
+    assert.equal(verifySameOriginRequest(makeReq('GET', { origin: 'https://evil.com', host: 'attendx.example.com' })).ok, true);
+    // Same-origin POST allowed
+    assert.equal(verifySameOriginRequest(makeReq('POST', { origin: 'https://attendx.example.com', host: 'attendx.example.com' })).ok, true);
+    // Cross-origin POST blocked
+    assert.equal(verifySameOriginRequest(makeReq('POST', { origin: 'https://evil.com', host: 'attendx.example.com' })).ok, false);
+    // Cross-origin Referer without Origin blocked
+    assert.equal(verifySameOriginRequest(makeReq('PATCH', { referer: 'https://evil.com/form', host: 'attendx.example.com' })).ok, false);
+    // Null origin blocked
+    assert.equal(verifySameOriginRequest(makeReq('DELETE', { origin: 'null', host: 'attendx.example.com' })).ok, false);
+    // sec-fetch-site cross-site blocked
+    assert.equal(verifySameOriginRequest(makeReq('POST', { 'sec-fetch-site': 'cross-site', host: 'attendx.example.com' })).ok, false);
+});
+
+test('CSV export neutralizes ASCII and full-width formula prefixes with RFC 4180 quoting', () => {
+    assert.equal(csvCell('=CMD()'), `"'=CMD()"`);
+    assert.equal(csvCell('+1+1'), `"'+1+1"`);
+    assert.equal(csvCell('-10'), `"'-10"`);
+    assert.equal(csvCell('@SUM(A1)'), `"'@SUM(A1)"`);
+    assert.equal(csvCell('\tcalc'), `"'\tcalc"`);
+    assert.equal(csvCell('\uFF1D1+1'), `"'\uFF1D1+1"`);
+    assert.equal(csvCell('\uFF0B1'), `"'\uFF0B1"`);
+    assert.equal(csvCell('\uFF0D1'), `"'\uFF0D1"`);
+    assert.equal(csvCell('\uFF20SUM'), `"'\uFF20SUM"`);
+    assert.equal(csvCell('Aarav "Ace"'), `"Aarav ""Ace"""`);
+    assert.equal(toCsvRow(['STU001', 'Aarav']), `"STU001","Aarav"`);
 });

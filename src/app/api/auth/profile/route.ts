@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createToken, getAuthUser, resolveEffectiveRole } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { getUserById, updateUserProfileById } from '@/lib/db';
 
 // GET /api/auth/profile — get full profile info
@@ -33,6 +34,9 @@ export async function GET() {
 
 // PATCH /api/auth/profile — update profile fields
 export async function PATCH(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const authUser = await getAuthUser();
     if (!authUser) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

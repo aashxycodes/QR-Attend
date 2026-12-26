@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthStudent } from '@/lib/studentAuth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { getStudentAccountById } from '@/lib/db';
 import {
     FACE_MATCH_THRESHOLD,
@@ -15,6 +16,9 @@ import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 import { validateStudentSessionEligibility } from '@/lib/studentCheckin';
 
 export async function POST(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const auth = await getAuthStudent();
     if (!auth) {
         return NextResponse.json({ error: 'Student login required.' }, { status: 401 });

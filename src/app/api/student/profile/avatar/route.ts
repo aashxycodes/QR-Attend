@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { getAuthStudent } from '@/lib/studentAuth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { updateStudentAccountProfile } from '@/lib/db';
 
 const MAX_FILE_BYTES = 1024 * 1024; // 1 MB
@@ -36,6 +37,9 @@ function detectImageMimeFromBytes(buf: Buffer): string | null {
 }
 
 export async function POST(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const auth = await getAuthStudent();
     if (!auth) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
@@ -75,14 +79,22 @@ export async function POST(request: NextRequest) {
         }
 
         let storedUrl: string | null = null;
-        const bucket = process.env.SUPABASE_AVATARS_BUCKET;
-        const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
+        const bucket = (process.env.SUPABASE_AVATARS_BUCKET || '').trim();
+        const supabaseServiceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+        const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL || '').trim();
+        const isProd = process.env.NODE_ENV === 'production';
 
-        if (bucket && process.env.NEXT_PUBLIC_SUPABASE_URL && supabaseServiceKey) {
-            const supabase = createClient(
-                process.env.NEXT_PUBLIC_SUPABASE_URL,
-                supabaseServiceKey
+        if (isProd && (!bucket || !supabaseUrl || !supabaseServiceKey)) {
+            return NextResponse.json(
+                {
+                    error: 'Avatar storage is not configured for production (SUPABASE_AVATARS_BUCKET and SUPABASE_SERVICE_ROLE_KEY are required).',
+                },
+                { status: 503 }
             );
+        }
+
+        if (bucket && supabaseUrl && supabaseServiceKey) {
+            const supabase = createClient(supabaseUrl, supabaseServiceKey);
             const ext = verifiedMime === 'image/png' ? 'png' : verifiedMime === 'image/webp' ? 'webp' : 'jpg';
             const objectPath = `${auth.studentId}-${Date.now()}.${ext}`;
 
@@ -93,13 +105,27 @@ export async function POST(request: NextRequest) {
                     upsert: true,
                 });
 
-            if (!uploadError) {
+            if (uploadError) {
+                console.error('Supabase avatar upload error:', uploadError);
+                if (isProd) {
+                    return NextResponse.json(
+                        { error: 'Failed to store profile picture in object storage.' },
+                        { status: 502 }
+                    );
+                }
+            } else {
                 const { data } = supabase.storage.from(bucket).getPublicUrl(objectPath);
                 storedUrl = data.publicUrl;
             }
         }
 
         if (!storedUrl) {
+            if (isProd) {
+                return NextResponse.json(
+                    { error: 'Avatar storage service unavailable.' },
+                    { status: 503 }
+                );
+            }
             storedUrl = `data:${verifiedMime};base64,${buffer.toString('base64')}`;
         }
 
@@ -115,7 +141,10 @@ export async function POST(request: NextRequest) {
     }
 }
 
-export async function DELETE() {
+export async function DELETE(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const auth = await getAuthStudent();
     if (!auth) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

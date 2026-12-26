@@ -9,9 +9,13 @@ import {
 } from '@/lib/db';
 import { hashPassword } from '@/lib/auth';
 import { hashResetToken } from '@/lib/studentAuth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
 export async function POST(request: NextRequest) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const ip = getClientIp(request);
     const limit = checkRateLimit(`student-forgot:${ip}`, 15, 15 * 60 * 1000);
     if (!limit.allowed) {

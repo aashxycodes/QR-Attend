@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
 import QRCode from 'qrcode';
+import { toCsvRow } from '@/lib/csv';
 import {
     ArrowLeft,
     Lock,
@@ -240,18 +241,12 @@ export default function TeacherLectureSessionPage() {
         }
     };
 
-    const csvCell = (value: string | number): string => {
-        const str = String(value ?? '');
-        const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
-        return `"${safe.replace(/"/g, '""')}"`;
-    };
-
     const handleDownloadReportCsv = () => {
         if (!session) return;
         const lines = ['Student ID,Student Name,Status,Marked At'];
         for (const a of attendees) {
             const st = a.status === 'absent' ? 'absent' : 'present';
-            lines.push([csvCell(a.student_id), csvCell(a.student_name), csvCell(st), csvCell(a.marked_at)].join(','));
+            lines.push(toCsvRow([a.student_id, a.student_name, st, a.marked_at]));
         }
         const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8;' });
         const url = URL.createObjectURL(blob);

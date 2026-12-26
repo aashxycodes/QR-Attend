@@ -1,13 +1,17 @@
 import crypto from 'crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { getAuthAdmin } from '@/lib/auth';
+import { requireSameOrigin } from '@/lib/csrf';
 import { getStudentAccountById, setStudentResetToken, normalizeStudentId } from '@/lib/db';
 import { hashResetToken } from '@/lib/studentAuth';
 
 export async function POST(
-    _request: NextRequest,
+    request: NextRequest,
     { params }: { params: Promise<{ studentId: string }> }
 ) {
+    const csrfError = requireSameOrigin(request);
+    if (csrfError) return csrfError;
+
     const user = await getAuthAdmin();
     if (!user) {
         return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });

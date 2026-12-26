@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { jwtVerify } from 'jose';
+import { requireSameOrigin } from '@/lib/csrf';
 
 function getJwtSecretBytes(): Uint8Array | null {
     const secret = process.env.JWT_SECRET;
@@ -35,31 +36,11 @@ async function verifyStudentCookie(token: string | undefined): Promise<boolean> 
 
 export async function middleware(request: NextRequest) {
     const { pathname } = request.nextUrl;
-    const method = request.method.toUpperCase();
 
-    // 1. Cross-site CSRF Origin enforcement for state-changing API mutations
-    if (pathname.startsWith('/api/') && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
-        const origin = request.headers.get('origin');
-        if (origin) {
-            const expectedHost =
-                request.headers.get('x-forwarded-host') ||
-                request.headers.get('host') ||
-                request.nextUrl.host;
-            try {
-                const originHost = new URL(origin).host;
-                if (expectedHost && originHost !== expectedHost) {
-                    return NextResponse.json(
-                        { error: 'Forbidden: cross-origin state-changing request rejected.' },
-                        { status: 403 }
-                    );
-                }
-            } catch {
-                return NextResponse.json(
-                    { error: 'Forbidden: invalid Origin header.' },
-                    { status: 403 }
-                );
-            }
-        }
+    // 1. Cross-site CSRF Origin/Referer enforcement for state-changing API mutations
+    if (pathname.startsWith('/api/')) {
+        const csrfError = requireSameOrigin(request);
+        if (csrfError) return csrfError;
         return NextResponse.next();
     }
 

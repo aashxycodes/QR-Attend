@@ -6,7 +6,7 @@ const securityHeaders = [
     { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
     { key: 'Permissions-Policy', value: 'camera=(self), microphone=(), geolocation=()' },
     {
-        key: 'Content-Security-Policy',
+        key: 'Content-Security-Policy-Report-Only',
         value: [
             "default-src 'self'",
             "script-src 'self' 'unsafe-inline' 'unsafe-eval'",
@@ -29,7 +29,7 @@ const nextConfig = {
     async headers() {
         return [
             {
-                source: '/:path*',
+                source: '/(.*)',
                 headers: securityHeaders,
             },
             {
