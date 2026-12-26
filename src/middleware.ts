@@ -14,7 +14,7 @@ async function verifyStaffCookie(token: string | undefined): Promise<{ role: 'ad
     try {
         const { payload } = await jwtVerify(token, secret);
         const rawTeacherId = typeof payload.teacherId === 'string' ? payload.teacherId.trim() : '';
-        const role = rawTeacherId || payload.role === 'teacher' ? 'teacher' : 'admin';
+        const role = !rawTeacherId && payload.role === 'admin' ? 'admin' : 'teacher';
         return { role };
     } catch {
         return null;

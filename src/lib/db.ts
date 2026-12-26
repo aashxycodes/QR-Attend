@@ -11,6 +11,8 @@ const supabaseKey =
 
 if (!process.env.NEXT_PUBLIC_SUPABASE_URL || (!process.env.SUPABASE_SERVICE_ROLE_KEY && !process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY)) {
     console.warn('Warning: Missing NEXT_PUBLIC_SUPABASE_URL or Supabase key environment variables.');
+} else if (process.env.NODE_ENV === 'production' && !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    console.error('SECURITY WARNING: SUPABASE_SERVICE_ROLE_KEY is not set in production. Server queries should not rely on the public anon key.');
 }
 
 const supabase = createClient(supabaseUrl, supabaseKey);

@@ -60,7 +60,7 @@ export default function LoginPage() {
 
                 <h1>{isRegister ? 'Create admin account' : 'Sign in'}</h1>
                 <p className="auth-subtitle">
-                    {isRegister ? 'Bootstrap the first administrator or use an Admin Setup Key' : 'Access your sessions and roster'}
+                    {isRegister ? 'Use an Admin Setup Key or create an admin via an existing admin session' : 'Access your sessions and roster'}
                 </p>
 
                 {error && (
@@ -86,12 +86,12 @@ export default function LoginPage() {
                                 />
                             </div>
                             <div className="input-group">
-                                <label htmlFor="setup-key">Admin Setup Key (if required)</label>
+                                <label htmlFor="setup-key">Admin Setup Key</label>
                                 <input
                                     id="setup-key"
                                     className="input"
                                     type="password"
-                                    placeholder="Only required after first admin exists"
+                                    placeholder="Required in production / when configured"
                                     value={setupKey}
                                     onChange={(e) => setSetupKey(e.target.value)}
                                 />

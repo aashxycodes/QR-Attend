@@ -44,11 +44,21 @@ export async function POST(request: NextRequest) {
             typeof setupKey === 'string' &&
             timingSafeMatch(setupKey.trim(), configuredSetupKey);
 
-        // Only allow creating an admin when bootstrapping the very first admin,
-        // when invoked by an existing authenticated admin, or with ADMIN_REGISTRATION_KEY.
-        if (adminExists && !callerAdmin && !hasValidSetupKey) {
+        // Enforce strict privilege boundary on admin registration:
+        // - Always authorized if invoked by an existing authenticated admin.
+        // - If ADMIN_REGISTRATION_KEY is configured, a matching key is ALWAYS required (even for the 1st admin).
+        // - In production, keyless public registration is never permitted (requires existing admin or ADMIN_REGISTRATION_KEY).
+        // - Local dev bootstrap without a key is permitted strictly when no admin exists yet and no key is configured.
+        const isDevFirstAdminBootstrap =
+            process.env.NODE_ENV !== 'production' && !adminExists && !configuredSetupKey;
+
+        if (!callerAdmin && !hasValidSetupKey && !isDevFirstAdminBootstrap) {
             return NextResponse.json(
-                { error: 'Public administrator registration is disabled. Contact an existing administrator.' },
+                {
+                    error: configuredSetupKey
+                        ? 'Valid Admin Setup Key is required to create an administrator account.'
+                        : 'Public administrator registration is disabled. Configure ADMIN_REGISTRATION_KEY or contact an existing administrator.',
+                },
                 { status: 403 }
             );
         }

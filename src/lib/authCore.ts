@@ -34,10 +34,10 @@ export function resolveEffectiveRole(role?: string | null, teacherId?: string | 
     if (teacherId && String(teacherId).trim()) {
         return 'teacher';
     }
-    if (role === 'teacher' && teacherId) {
-        return 'teacher';
+    if (role === 'admin') {
+        return 'admin';
     }
-    return 'admin';
+    return 'teacher';
 }
 
 export async function createToken(

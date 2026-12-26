@@ -4,10 +4,11 @@ import { getTeacherHistoryBundle } from '@/lib/db';
 
 function csvEscape(value: string | number): string {
     const str = String(value ?? '');
-    if (/[",\r\n]/.test(str)) {
-        return `"${str.replace(/"/g, '""')}"`;
+    const formulaSafe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    if (/[",\r\n]/.test(formulaSafe) || formulaSafe !== str) {
+        return `"${formulaSafe.replace(/"/g, '""')}"`;
     }
-    return str;
+    return formulaSafe;
 }
 
 export async function GET(request: NextRequest) {

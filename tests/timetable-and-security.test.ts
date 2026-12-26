@@ -251,7 +251,7 @@ test('Auth JWT roles, password hashing, and cross-secret QR verification work en
     assert.equal(verifyPassword('WrongPass', pwHash), false);
 
     assert.equal(resolveEffectiveRole('teacher', 'TCH2026001'), 'teacher');
-    assert.equal(resolveEffectiveRole('teacher', null), 'admin'); // legacy admin safety
+    assert.equal(resolveEffectiveRole('teacher', null), 'teacher'); // fail-closed: never promote missing teacherId to admin
     assert.equal(resolveEffectiveRole('admin', null), 'admin');
 
     const teacherToken = await createToken('u-teacher', 't@edu.org', 'Prof Maya', 'teacher', 'TCH2026001');
@@ -741,4 +741,13 @@ test('Server-signed liveness challenge rejects spoofs, static photos, and token 
         telemetry: { frameCount: 6, durationMs: 1500, earDelta: 0.07, yawDelta: 0.08 },
     });
     assert.equal(replay.valid, false);
+});
+
+test('resolveEffectiveRole fails closed to teacher for non-admin or teacherId rows', () => {
+    assert.equal(resolveEffectiveRole('admin', null), 'admin');
+    assert.equal(resolveEffectiveRole('admin', ''), 'admin');
+    assert.equal(resolveEffectiveRole('admin', 'TCH01'), 'teacher');
+    assert.equal(resolveEffectiveRole('teacher', null), 'teacher');
+    assert.equal(resolveEffectiveRole('student', null), 'teacher');
+    assert.equal(resolveEffectiveRole(undefined, undefined), 'teacher');
 });

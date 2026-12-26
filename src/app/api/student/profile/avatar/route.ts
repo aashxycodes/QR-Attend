@@ -76,13 +76,12 @@ export async function POST(request: NextRequest) {
 
         let storedUrl: string | null = null;
         const bucket = process.env.SUPABASE_AVATARS_BUCKET;
-        const supabaseServerKey =
-            process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+        const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-        if (bucket && process.env.NEXT_PUBLIC_SUPABASE_URL && supabaseServerKey) {
+        if (bucket && process.env.NEXT_PUBLIC_SUPABASE_URL && supabaseServiceKey) {
             const supabase = createClient(
                 process.env.NEXT_PUBLIC_SUPABASE_URL,
-                supabaseServerKey
+                supabaseServiceKey
             );
             const ext = verifiedMime === 'image/png' ? 'png' : verifiedMime === 'image/webp' ? 'webp' : 'jpg';
             const objectPath = `${auth.studentId}-${Date.now()}.${ext}`;

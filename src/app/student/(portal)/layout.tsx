@@ -38,13 +38,11 @@ export interface StudentSessionProfile {
 
 interface StudentPortalContextValue {
     student: StudentSessionProfile | null;
-    backendAuthToken: string;
     refreshStudent: () => Promise<void>;
 }
 
 const StudentPortalContext = createContext<StudentPortalContextValue>({
     student: null,
-    backendAuthToken: '',
     refreshStudent: async () => {},
 });
 
@@ -68,7 +66,6 @@ export default function StudentPortalLayout({ children }: { children: React.Reac
     const { theme, toggleTheme } = useTheme();
 
     const [student, setStudent] = useState<StudentSessionProfile | null>(null);
-    const [backendAuthToken, setBackendAuthToken] = useState('');
     const [loading, setLoading] = useState(true);
     const [collapsed, setCollapsed] = useState(false);
     const [mobileOpen, setMobileOpen] = useState(false);
@@ -88,7 +85,6 @@ export default function StudentPortalLayout({ children }: { children: React.Reac
                 return;
             }
             setStudent(data.student);
-            setBackendAuthToken(data.backendAuthToken || '');
         } catch {
             router.replace('/student/login');
         } finally {
@@ -134,7 +130,7 @@ export default function StudentPortalLayout({ children }: { children: React.Reac
         .slice(0, 2);
 
     return (
-        <StudentPortalContext.Provider value={{ student, backendAuthToken, refreshStudent }}>
+        <StudentPortalContext.Provider value={{ student, refreshStudent }}>
             <div className="student-shell">
                 {/* Desktop Collapsible Sidebar */}
                 <aside className={`student-sidebar ${collapsed ? 'collapsed' : ''}`} aria-label="Student Sidebar">
