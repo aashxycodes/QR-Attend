@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 
-const QR_TOKEN_TTL_SECONDS = 35;
+const QR_TOKEN_TTL_SECONDS = 8;
 
 let warnedMissingSecret = false;
 

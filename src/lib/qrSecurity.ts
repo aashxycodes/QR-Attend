@@ -1,7 +1,7 @@
 import crypto from 'crypto';
 
-export const QR_ROTATE_INTERVAL_SECONDS = 30;
-export const QR_TOKEN_TTL_SECONDS = 35;
+export const QR_ROTATE_INTERVAL_SECONDS = 3;
+export const QR_TOKEN_TTL_SECONDS = 8;
 export const QR_GRANT_TTL_SECONDS = 120;
 export const STUDENT_AUTH_TTL_SECONDS = 600;
 

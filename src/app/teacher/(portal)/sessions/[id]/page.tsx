@@ -67,7 +67,7 @@ export default function TeacherLectureSessionPage() {
 
     const [qrDataUrl, setQrDataUrl] = useState('');
     const [qrToken, setQrToken] = useState('');
-    const [qrCountdown, setQrCountdown] = useState(30);
+    const [qrCountdown, setQrCountdown] = useState(3);
     const [copied, setCopied] = useState(false);
     const [serverOffsetMs, setServerOffsetMs] = useState(0);
     const [remainingEndLabel, setRemainingEndLabel] = useState('');
@@ -122,7 +122,7 @@ export default function TeacherLectureSessionPage() {
             }
             const data = await res.json();
             setQrToken(data.token);
-            setQrCountdown(data.rotateIntervalSeconds || 30);
+            setQrCountdown(data.rotateIntervalSeconds || 3);
         } catch { /* ignore transient refresh errors */ }
     }, [sessionId]);
 
@@ -137,7 +137,7 @@ export default function TeacherLectureSessionPage() {
             return;
         }
         fetchQrToken();
-        const rotateInterval = setInterval(fetchQrToken, 30000);
+        const rotateInterval = setInterval(fetchQrToken, 3000);
         return () => clearInterval(rotateInterval);
     }, [session?.status, fetchQrToken]);
 
@@ -402,10 +402,10 @@ export default function TeacherLectureSessionPage() {
                         <>
                             {qrDataUrl ? (
                                 <div className="qr-container">
-                                    <img src={qrDataUrl} alt="Rotating session QR code" style={{ width: 240, height: 240, display: 'block' }} />
+                                    <img src={qrDataUrl} alt="Rotating session QR code" style={{ width: '100%', maxWidth: 240, height: 'auto', display: 'block' }} />
                                 </div>
                             ) : (
-                                <div style={{ width: 264, height: 264, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border-secondary)', borderRadius: 'var(--radius-md)' }}>
+                                <div style={{ width: 264, maxWidth: '100%', height: 264, display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1px solid var(--border-secondary)', borderRadius: 'var(--radius-md)' }}>
                                     <div className="spinner" />
                                 </div>
                             )}

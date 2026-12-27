@@ -17,8 +17,6 @@ import {
     PanelLeftOpen,
     Sun,
     Moon,
-    Menu,
-    X,
 } from '@/app/components/Icons';
 import { useTheme } from '@/app/providers';
 
@@ -230,16 +228,24 @@ export default function TeacherPortalLayout({ children }: { children: React.Reac
                         <span className="brand-name">Attend<span className="brand-accent">X</span></span>
                     </Link>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <button type="button" onClick={toggleTheme} className="btn btn-ghost btn-sm" aria-label="Toggle theme">
+                        <button
+                            type="button"
+                            onClick={toggleTheme}
+                            className="nav-mobile-theme-btn"
+                            aria-label="Toggle color theme"
+                            title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                        >
                             {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
                         </button>
                         <button
                             type="button"
                             onClick={() => setMobileOpen(!mobileOpen)}
-                            className="btn btn-secondary btn-sm"
+                            className={`nav-mobile-toggle ${mobileOpen ? 'is-active' : ''}`}
                             aria-label={mobileOpen ? 'Close navigation menu' : 'Open navigation menu'}
                         >
-                            {mobileOpen ? <X size={16} /> : <Menu size={16} />}
+                            <span className="hamburger-line top" />
+                            <span className="hamburger-line middle" />
+                            <span className="hamburger-line bottom" />
                         </button>
                     </div>
                 </header>
@@ -274,6 +280,10 @@ export default function TeacherPortalLayout({ children }: { children: React.Reac
                                 </Link>
                             );
                         })}
+                        <button type="button" onClick={toggleTheme} className="mobile-nav-item">
+                            <span className="mobile-icon-box">{theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}</span>
+                            <span className="mobile-title">{theme === 'dark' ? 'Light Mode' : 'Dark Mode'}</span>
+                        </button>
                         <div className="mobile-divider" />
                         <button
                             type="button"

@@ -292,10 +292,10 @@ test('Auth JWT roles, password hashing, and cross-secret QR verification work en
     assert.equal(stuCheck.valid, true);
     assert.equal(stuCheck.student?.studentId, 'STU2026001');
 
-    // QR rotation uses 30s rotation interval and 35s backend TTL without 4-digit PIN
-    assert.equal(QR_ROTATE_INTERVAL_SECONDS, 30);
-    assert.equal(QR_TOKEN_TTL_SECONDS, 35);
-    assert.equal(backendQr.QR_TOKEN_TTL_SECONDS, 35);
+    // QR rotation uses 3s rotation interval and 8s backend TTL without 4-digit PIN
+    assert.equal(QR_ROTATE_INTERVAL_SECONDS, 3);
+    assert.equal(QR_TOKEN_TTL_SECONDS, 8);
+    assert.equal(backendQr.QR_TOKEN_TTL_SECONDS, 8);
 
     // Built-in Next.js QR + face proof + device hash verification matches Express backend
     const nextQrCheck = verifyQrToken(qrToken, 'sess-123');

@@ -335,7 +335,7 @@ export default function MyTimetablePage() {
                                         </span>
                                     </div>
 
-                                    <div style={{ marginTop: 14, display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
+                                    <div style={{ marginTop: 14, display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(120px, 1fr))', gap: 8, fontSize: '0.84rem', color: 'var(--text-secondary)' }}>
                                         <div>
                                             <span style={{ color: 'var(--text-muted)' }}>Time: </span>
                                             <strong style={{ fontFamily: 'var(--font-mono)' }}>{lecture.startTime} – {lecture.endTime}</strong>
