@@ -23,6 +23,15 @@ interface ProfileStats {
     activeSessions: number;
 }
 
+interface EmailDiagnostics {
+    configured: boolean;
+    hasApiKey: boolean;
+    hasValidSender: boolean;
+    senderEmail: string;
+    senderName: string;
+    tableReady: boolean;
+}
+
 export default function ProfilePage() {
     const [user, setUser] = useState<UserProfile | null>(null);
     const [stats, setStats] = useState<ProfileStats>({ totalSessions: 0, totalAttendees: 0, activeSessions: 0 });
@@ -34,6 +43,10 @@ export default function ProfilePage() {
     const [editEmail, setEditEmail] = useState('');
     const [editPhone, setEditPhone] = useState('');
     const [editInstitution, setEditInstitution] = useState('');
+    const [emailDiag, setEmailDiag] = useState<EmailDiagnostics | null>(null);
+    const [testToEmail, setTestToEmail] = useState('');
+    const [testingEmail, setTestingEmail] = useState(false);
+    const [testEmailStatus, setTestEmailStatus] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
     const router = useRouter();
 
@@ -44,9 +57,10 @@ export default function ProfilePage() {
 
     const fetchProfile = useCallback(async () => {
         try {
-            const [profileRes, analyticsRes] = await Promise.all([
+            const [profileRes, analyticsRes, emailDiagRes] = await Promise.all([
                 fetch('/api/auth/profile'),
                 fetch('/api/analytics'),
+                fetch('/api/admin/email-test', { cache: 'no-store' }),
             ]);
 
             if (!profileRes.ok) {
@@ -58,8 +72,13 @@ export default function ProfilePage() {
             setUser(profileData.user);
             setEditName(profileData.user.name || '');
             setEditEmail(profileData.user.email || '');
+            setTestToEmail((prev) => prev || profileData.user.email || '');
             setEditPhone(profileData.user.phone || '');
             setEditInstitution(profileData.user.institution || '');
+
+            if (emailDiagRes.ok) {
+                setEmailDiag(await emailDiagRes.json());
+            }
 
             if (analyticsRes.ok) {
                 const analyticsData = await analyticsRes.json();
@@ -124,6 +143,29 @@ export default function ProfilePage() {
     const handleLogout = async () => {
         await fetch('/api/auth/logout', { method: 'POST' });
         router.push('/');
+    };
+
+    const handleSendTestEmail = async (e: React.FormEvent) => {
+        e.preventDefault();
+        setTestEmailStatus(null);
+        setTestingEmail(true);
+        try {
+            const res = await fetch('/api/admin/email-test', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ toEmail: testToEmail }),
+            });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok) {
+                setTestEmailStatus({ type: 'error', text: data.error || 'Test email failed.' });
+                return;
+            }
+            setTestEmailStatus({ type: 'success', text: data.message || 'Test email sent.' });
+        } catch {
+            setTestEmailStatus({ type: 'error', text: 'Network error sending test email.' });
+        } finally {
+            setTestingEmail(false);
+        }
     };
 
     if (loading) {
@@ -280,6 +322,60 @@ export default function ProfilePage() {
                                     </button>
                                 </div>
                             </form>
+                        </div>
+
+                        {/* Email Notifications Diagnostics */}
+                        <div className="profile-section">
+                            <h2>Absence Email Diagnostics (Brevo)</h2>
+                            {emailDiag && (
+                                <div style={{ display: 'grid', gap: 8, marginBottom: 14, fontSize: '0.86rem' }}>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border-secondary)' }}>
+                                        <span>BREVO_API_KEY</span>
+                                        <strong style={{ color: emailDiag.hasApiKey ? 'var(--accent-success)' : 'var(--accent-danger)' }}>
+                                            {emailDiag.hasApiKey ? 'Configured' : 'Missing in server env'}
+                                        </strong>
+                                    </div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border-secondary)' }}>
+                                        <span>BREVO_SENDER_EMAIL</span>
+                                        <strong style={{ color: emailDiag.hasValidSender ? 'var(--accent-success)' : 'var(--accent-danger)' }}>
+                                            {emailDiag.hasValidSender ? emailDiag.senderEmail : 'Missing or invalid'}
+                                        </strong>
+                                    </div>
+                                    <div style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 0', borderBottom: '1px solid var(--border-secondary)' }}>
+                                        <span>Supabase absence_notifications table</span>
+                                        <strong style={{ color: emailDiag.tableReady ? 'var(--accent-success)' : 'var(--accent-warning)' }}>
+                                            {emailDiag.tableReady ? 'Ready' : 'Not found (run Section 8 SQL)'}
+                                        </strong>
+                                    </div>
+                                </div>
+                            )}
+
+                            <form onSubmit={handleSendTestEmail} className="profile-form">
+                                <div className="input-group" style={{ marginTop: 0 }}>
+                                    <label htmlFor="test-email-to">Send a live test email via Brevo</label>
+                                    <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+                                        <input
+                                            id="test-email-to"
+                                            className="input"
+                                            type="email"
+                                            placeholder="recipient@example.com"
+                                            value={testToEmail}
+                                            onChange={(e) => setTestToEmail(e.target.value)}
+                                            style={{ flex: 1, minWidth: 220 }}
+                                            required
+                                        />
+                                        <button type="submit" className="btn btn-primary" disabled={testingEmail}>
+                                            {testingEmail ? 'Sending...' : 'Send Test Email'}
+                                        </button>
+                                    </div>
+                                </div>
+                            </form>
+
+                            {testEmailStatus && (
+                                <div className={`alert ${testEmailStatus.type === 'success' ? 'alert-success' : 'alert-error'} mt-16`} style={{ marginBottom: 0 }}>
+                                    {testEmailStatus.text}
+                                </div>
+                            )}
                         </div>
 
                         {/* Account */}

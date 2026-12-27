@@ -1518,6 +1518,14 @@ export async function notifyAbsentStudentsForSession(
     return { sent: sentCount, skipped, failedReasons };
 }
 
+export async function checkAbsenceNotificationsTable(): Promise<boolean> {
+    const { error } = await supabase
+        .from('absence_notifications')
+        .select('id', { head: true, count: 'exact' })
+        .limit(1);
+    return !error;
+}
+
 export async function listRegisteredStudents(): Promise<RegistryStudentWithStats[]> {
     const [studentsRes, accountsResInitial, sessionsRes, attendeesRes] = await Promise.all([
         supabase
