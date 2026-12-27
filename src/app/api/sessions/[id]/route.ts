@@ -176,8 +176,9 @@ export async function POST(
             session.subject || session.title
         );
 
+        let emailStatus: { sent: number; skipped: number; failedReasons: string[] } | null = null;
         if (status === 'absent') {
-            await notifyAbsentStudentsForSession(session, [
+            emailStatus = await notifyAbsentStudentsForSession(session, [
                 {
                     studentId: student.student_id,
                     fullName: student.full_name,
@@ -185,10 +186,11 @@ export async function POST(
                 },
             ]).catch((err) => {
                 console.error('Non-blocking manual absence email error:', err);
+                return { sent: 0, skipped: 1, failedReasons: ['Email dispatch failed.'] };
             });
         }
 
-        return NextResponse.json({ attendee: record });
+        return NextResponse.json({ attendee: record, emailStatus });
     } catch (error) {
         console.error('Admin mark attendance error:', error);
         return NextResponse.json({ error: 'Failed to update attendance.' }, { status: 500 });

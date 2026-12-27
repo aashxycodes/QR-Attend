@@ -1386,9 +1386,16 @@ const memoryNotifiedSessions = new Map<string, Set<string>>();
 export async function notifyAbsentStudentsForSession(
     session: Session,
     absentTargets: Array<{ studentId: string; fullName: string; email?: string }>
-): Promise<{ sent: number; skipped: number }> {
-    if (!isBrevoEmailConfigured() || absentTargets.length === 0) {
-        return { sent: 0, skipped: absentTargets.length };
+): Promise<{ sent: number; skipped: number; failedReasons: string[] }> {
+    if (!isBrevoEmailConfigured()) {
+        return {
+            sent: 0,
+            skipped: absentTargets.length,
+            failedReasons: ['BREVO_API_KEY or BREVO_SENDER_EMAIL is not configured in server environment.'],
+        };
+    }
+    if (absentTargets.length === 0) {
+        return { sent: 0, skipped: 0, failedReasons: [] };
     }
 
     const dedupedTargets = new Map<string, { studentId: string; fullName: string; email?: string }>();
@@ -1405,7 +1412,8 @@ export async function notifyAbsentStudentsForSession(
     const { data: existingLogs, error: logLookupErr } = await supabase
         .from('absence_notifications')
         .select('student_id')
-        .eq('session_id', session.id);
+        .eq('session_id', session.id)
+        .eq('status', 'sent');
 
     if (logLookupErr) {
         if (isMissingTableError(logLookupErr)) {
@@ -1421,6 +1429,7 @@ export async function notifyAbsentStudentsForSession(
 
     const toSend: Array<{ studentId: string; fullName: string; email: string }> = [];
     let skipped = 0;
+    const failedReasons: string[] = [];
 
     for (const stu of Array.from(dedupedTargets.values())) {
         if (alreadyNotified.has(stu.studentId)) {
@@ -1429,13 +1438,14 @@ export async function notifyAbsentStudentsForSession(
         }
         if (!isValidEmailAddress(stu.email)) {
             skipped++;
+            failedReasons.push(`${stu.studentId}: missing or invalid email in Student Registry.`);
             continue;
         }
         toSend.push({ studentId: stu.studentId, fullName: stu.fullName, email: stu.email.trim() });
     }
 
     if (toSend.length === 0) {
-        return { sent: 0, skipped };
+        return { sent: 0, skipped, failedReasons };
     }
 
     let sentCount = 0;
@@ -1453,8 +1463,6 @@ export async function notifyAbsentStudentsForSession(
         const chunk = toSend.slice(i, i + chunkSize);
         const results = await Promise.all(
             chunk.map(async (stu) => {
-                // Optimistically mark in memory before send to avoid same-process duplicates
-                memSet!.add(stu.studentId);
                 const result = await sendAbsenceAlertEmail({
                     toEmail: stu.email,
                     studentName: stu.fullName,
@@ -1468,6 +1476,12 @@ export async function notifyAbsentStudentsForSession(
                     endTime: session.end_time || undefined,
                     room: session.room || undefined,
                 });
+                if (result.sent) {
+                    memSet!.add(stu.studentId);
+                } else {
+                    console.error(`Brevo absence email failed for ${stu.studentId} (${stu.email}):`, result.reason);
+                    failedReasons.push(`${stu.studentId}: ${result.reason}`);
+                }
                 return { stu, result };
             })
         );
@@ -1493,7 +1507,7 @@ export async function notifyAbsentStudentsForSession(
         if (notificationTableAvailable && rowsToInsert.length > 0) {
             const { error: insertLogErr } = await supabase
                 .from('absence_notifications')
-                .upsert(rowsToInsert, { onConflict: 'session_id,student_id', ignoreDuplicates: true });
+                .upsert(rowsToInsert, { onConflict: 'session_id,student_id' });
 
             if (insertLogErr && !isMissingTableError(insertLogErr)) {
                 console.error('Supabase absence_notifications insert error:', insertLogErr);
@@ -1501,7 +1515,7 @@ export async function notifyAbsentStudentsForSession(
         }
     }
 
-    return { sent: sentCount, skipped };
+    return { sent: sentCount, skipped, failedReasons };
 }
 
 export async function listRegisteredStudents(): Promise<RegistryStudentWithStats[]> {

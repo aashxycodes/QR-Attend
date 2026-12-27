@@ -186,7 +186,15 @@ export default function SessionDetailPage() {
                 setManualMsg(data.error || 'Could not update attendance.');
                 return;
             }
-            setManualMsg(`Marked ${studentId.toUpperCase()} as ${status}.`);
+            const emailNote =
+                status === 'absent' && data.emailStatus
+                    ? data.emailStatus.sent > 0
+                        ? ' Absence email sent.'
+                        : data.emailStatus.failedReasons?.[0]
+                            ? ` (Email not sent: ${data.emailStatus.failedReasons[0]})`
+                            : ''
+                    : '';
+            setManualMsg(`Marked ${studentId.toUpperCase()} as ${status}.${emailNote}`);
             fetchSession();
         } finally {
             setManualSubmitting(false);
