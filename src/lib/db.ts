@@ -1,5 +1,10 @@
 import crypto from 'crypto';
 import { createClient } from '@supabase/supabase-js';
+import {
+    isBrevoEmailConfigured,
+    isValidEmailAddress,
+    sendAbsenceAlertEmail,
+} from './email';
 import { institutionDateTimeToUtcDate } from './timetable';
 import { validateFaceDescriptor } from './faceAuth';
 
@@ -1348,6 +1353,7 @@ export async function markRemainingClassStudentsAbsent(
     const subject = (session.subject || session.title || '').trim();
 
     let count = 0;
+    const newlyAbsentStudents: Array<{ studentId: string; fullName: string; email?: string }> = [];
     for (const stu of expected) {
         if (existingIds.has(normalizeStudentId(stu.student_id))) continue;
         await upsertAttendanceStatusByAdmin(
@@ -1359,9 +1365,143 @@ export async function markRemainingClassStudentsAbsent(
             subject,
             verificationMethod
         );
+        newlyAbsentStudents.push({
+            studentId: stu.student_id,
+            fullName: stu.full_name,
+            email: stu.email,
+        });
         count++;
     }
+
+    if (newlyAbsentStudents.length > 0) {
+        await notifyAbsentStudentsForSession(session, newlyAbsentStudents).catch((err) => {
+            console.error('Non-blocking absence email alert error:', err);
+        });
+    }
     return count;
+}
+
+const memoryNotifiedSessions = new Map<string, Set<string>>();
+
+export async function notifyAbsentStudentsForSession(
+    session: Session,
+    absentTargets: Array<{ studentId: string; fullName: string; email?: string }>
+): Promise<{ sent: number; skipped: number }> {
+    if (!isBrevoEmailConfigured() || absentTargets.length === 0) {
+        return { sent: 0, skipped: absentTargets.length };
+    }
+
+    const dedupedTargets = new Map<string, { studentId: string; fullName: string; email?: string }>();
+    for (const item of absentTargets) {
+        const sid = normalizeStudentId(item.studentId);
+        if (!dedupedTargets.has(sid)) {
+            dedupedTargets.set(sid, { ...item, studentId: sid });
+        }
+    }
+
+    const alreadyNotified = new Set<string>(memoryNotifiedSessions.get(session.id) || []);
+    let notificationTableAvailable = true;
+
+    const { data: existingLogs, error: logLookupErr } = await supabase
+        .from('absence_notifications')
+        .select('student_id')
+        .eq('session_id', session.id);
+
+    if (logLookupErr) {
+        if (isMissingTableError(logLookupErr)) {
+            notificationTableAvailable = false;
+        } else {
+            console.error('Supabase absence_notifications lookup error:', logLookupErr);
+        }
+    } else if (existingLogs) {
+        for (const row of existingLogs as Array<{ student_id: string }>) {
+            alreadyNotified.add(normalizeStudentId(row.student_id));
+        }
+    }
+
+    const toSend: Array<{ studentId: string; fullName: string; email: string }> = [];
+    let skipped = 0;
+
+    for (const stu of Array.from(dedupedTargets.values())) {
+        if (alreadyNotified.has(stu.studentId)) {
+            skipped++;
+            continue;
+        }
+        if (!isValidEmailAddress(stu.email)) {
+            skipped++;
+            continue;
+        }
+        toSend.push({ studentId: stu.studentId, fullName: stu.fullName, email: stu.email.trim() });
+    }
+
+    if (toSend.length === 0) {
+        return { sent: 0, skipped };
+    }
+
+    let sentCount = 0;
+    const subjectName = (session.subject || session.title || 'Scheduled Lecture').trim();
+    const lectureDate = session.lecture_date || new Date(session.created_at).toISOString().split('T')[0];
+
+    let memSet = memoryNotifiedSessions.get(session.id);
+    if (!memSet) {
+        memSet = new Set<string>();
+        memoryNotifiedSessions.set(session.id, memSet);
+    }
+
+    const chunkSize = 10;
+    for (let i = 0; i < toSend.length; i += chunkSize) {
+        const chunk = toSend.slice(i, i + chunkSize);
+        const results = await Promise.all(
+            chunk.map(async (stu) => {
+                // Optimistically mark in memory before send to avoid same-process duplicates
+                memSet!.add(stu.studentId);
+                const result = await sendAbsenceAlertEmail({
+                    toEmail: stu.email,
+                    studentName: stu.fullName,
+                    studentId: stu.studentId,
+                    subjectName,
+                    subjectCode: session.subject_code || undefined,
+                    className: session.target_class || undefined,
+                    division: session.target_division || undefined,
+                    lectureDate,
+                    startTime: session.start_time || undefined,
+                    endTime: session.end_time || undefined,
+                    room: session.room || undefined,
+                });
+                return { stu, result };
+            })
+        );
+
+        const rowsToInsert = results.map(({ stu, result }) => {
+            if (result.sent) {
+                sentCount++;
+            } else {
+                skipped++;
+            }
+            return {
+                id: crypto.randomUUID(),
+                session_id: session.id,
+                student_id: stu.studentId,
+                recipient_email: stu.email,
+                provider: 'brevo',
+                status: result.sent ? 'sent' : 'failed',
+                provider_message_id: result.sent ? result.messageId : null,
+                error_message: result.sent ? null : result.reason.slice(0, 300),
+            };
+        });
+
+        if (notificationTableAvailable && rowsToInsert.length > 0) {
+            const { error: insertLogErr } = await supabase
+                .from('absence_notifications')
+                .upsert(rowsToInsert, { onConflict: 'session_id,student_id', ignoreDuplicates: true });
+
+            if (insertLogErr && !isMissingTableError(insertLogErr)) {
+                console.error('Supabase absence_notifications insert error:', insertLogErr);
+            }
+        }
+    }
+
+    return { sent: sentCount, skipped };
 }
 
 export async function listRegisteredStudents(): Promise<RegistryStudentWithStats[]> {

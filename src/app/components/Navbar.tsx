@@ -228,6 +228,15 @@ export default function Navbar({ variant = 'auto' }: NavbarProps) {
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                     <button
+                        type="button"
+                        onClick={toggleTheme}
+                        className="nav-mobile-theme-btn"
+                        aria-label="Toggle color theme"
+                        title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+                    >
+                        {theme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+                    </button>
+                    <button
                         className={`nav-mobile-toggle ${mobileOpen ? 'is-active' : ''}`}
                         onClick={() => setMobileOpen(!mobileOpen)}
                         aria-label={mobileOpen ? 'Close menu' : 'Open menu'}

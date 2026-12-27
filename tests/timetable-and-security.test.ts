@@ -52,6 +52,12 @@ import {
     toCsvRow,
 } from '../src/lib/csv';
 import {
+    escapeHtml,
+    isBrevoEmailConfigured,
+    isValidEmailAddress,
+    sendAbsenceAlertEmail,
+} from '../src/lib/email';
+import {
     computeStudentAttendanceFromData,
     computeTeacherHistoryFromData,
     type Attendee,
@@ -792,4 +798,29 @@ test('CSV export neutralizes ASCII and full-width formula prefixes with RFC 4180
     assert.equal(csvCell('\uFF20SUM'), `"'\uFF20SUM"`);
     assert.equal(csvCell('Aarav "Ace"'), `"Aarav ""Ace"""`);
     assert.equal(toCsvRow(['STU001', 'Aarav']), `"STU001","Aarav"`);
+});
+
+test('Brevo absence email helper validates emails, escapes HTML, and fails safely when unconfigured', async () => {
+    delete process.env.BREVO_API_KEY;
+    delete process.env.BREVO_SENDER_EMAIL;
+
+    assert.equal(isBrevoEmailConfigured(), false);
+    assert.equal(isValidEmailAddress('student@college.edu'), true);
+    assert.equal(isValidEmailAddress('not-an-email'), false);
+    assert.equal(escapeHtml('<script>alert("x")</script>'), '&lt;script&gt;alert(&quot;x&quot;)&lt;/script&gt;');
+
+    const res = await sendAbsenceAlertEmail({
+        toEmail: 'student@college.edu',
+        studentName: 'Aarav <Test>',
+        studentId: 'STU001',
+        subjectName: 'Mathematics',
+        subjectCode: 'MATH101',
+        className: 'TY',
+        division: 'A',
+        lectureDate: '2026-12-27',
+        startTime: '10:00',
+        endTime: '11:00',
+        room: '204',
+    });
+    assert.equal(res.sent, false);
 });

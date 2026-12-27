@@ -829,9 +829,30 @@ a:hover {
   background: var(--accent-danger-muted) !important;
 }
 
+.nav-mobile-theme-btn {
+  display: none;
+  justify-content: center;
+  align-items: center;
+  width: 36px;
+  height: 36px;
+  background: transparent;
+  border: 1px solid var(--border-primary);
+  border-radius: var(--radius-md);
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0;
+  transition: background var(--transition-fast), color var(--transition-fast);
+}
+
+.nav-mobile-theme-btn:hover {
+  background: var(--bg-elevated);
+  color: var(--accent-primary);
+}
+
 @media (max-width: 820px) {
   .navbar-links-wrapper { display: none; }
   .nav-mobile-toggle { display: flex; }
+  .nav-mobile-theme-btn { display: inline-flex; }
 }
 
 /* ================================================================

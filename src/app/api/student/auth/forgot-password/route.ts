@@ -9,6 +9,7 @@ import {
 } from '@/lib/db';
 import { hashPassword } from '@/lib/auth';
 import { hashResetToken } from '@/lib/studentAuth';
+import { isBrevoEmailConfigured, sendStudentResetCodeEmail } from '@/lib/email';
 import { requireSameOrigin } from '@/lib/csrf';
 import { checkRateLimit, getClientIp } from '@/lib/rateLimit';
 
@@ -44,13 +45,16 @@ export async function POST(request: NextRequest) {
                 getStudentAccountById(normalizedId),
             ]);
 
+            const emailDeliveryAvailable = isBrevoEmailConfigured();
             const uniformMessage =
                 process.env.NODE_ENV !== 'production'
-                    ? 'If your Student ID and email match our records, a development reset code has been generated below.'
-                    : 'Automated email delivery is not configured in production. Ask your administrator to generate a 15-minute reset code from the Admin Panel, then enter it below.';
+                    ? 'If your Student ID and email match our records, a reset code has been generated below.'
+                    : emailDeliveryAvailable
+                        ? 'If your Student ID and registered email match our records, a 15-minute reset code has been emailed to you.'
+                        : 'Email delivery is not configured on this server. Ask your administrator to generate a 15-minute reset code from the Admin Panel, then enter it below.';
 
             if (
-                process.env.NODE_ENV !== 'production' &&
+                (process.env.NODE_ENV !== 'production' || emailDeliveryAvailable) &&
                 registered &&
                 account &&
                 registered.email &&
@@ -60,9 +64,21 @@ export async function POST(request: NextRequest) {
                 const expiresAt = new Date(Date.now() + 15 * 60 * 1000).toISOString();
                 await setStudentResetToken(normalizedId, hashResetToken(rawCode), expiresAt);
 
+                if (emailDeliveryAvailable) {
+                    await sendStudentResetCodeEmail({
+                        toEmail: registered.email,
+                        studentName: registered.full_name,
+                        studentId: registered.student_id,
+                        resetCode: rawCode,
+                        expiresMinutes: 15,
+                    }).catch((err) => {
+                        console.error('Non-blocking reset code Brevo email error:', err);
+                    });
+                }
+
                 return NextResponse.json({
                     message: uniformMessage,
-                    devResetCode: rawCode,
+                    ...(process.env.NODE_ENV !== 'production' ? { devResetCode: rawCode } : {}),
                 });
             }
 

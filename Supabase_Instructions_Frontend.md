@@ -232,7 +232,25 @@ ALTER TABLE timetable_overrides
 CREATE INDEX IF NOT EXISTS idx_timetable_overrides_teacher_date ON timetable_overrides (teacher_id, override_date);
 ```
 
-### 8. Row Level Security (RLS) for Server-Side Access (Important!)
+### 8. Absence Email Notification Log (Deduplication for Brevo)
+```sql
+CREATE TABLE IF NOT EXISTS absence_notifications (
+  id uuid PRIMARY KEY,
+  session_id uuid NOT NULL REFERENCES sessions_dashboard(id) ON DELETE CASCADE,
+  student_id text NOT NULL,
+  recipient_email text NOT NULL,
+  provider text NOT NULL DEFAULT 'brevo',
+  status text NOT NULL DEFAULT 'sent',
+  provider_message_id text,
+  error_message text,
+  sent_at timestamptz DEFAULT now(),
+  UNIQUE(session_id, student_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_absence_notifications_session ON absence_notifications (session_id);
+```
+
+### 9. Row Level Security (RLS) for Server-Side Access (Important!)
 Because the Next.js API routes and Express backend authenticate users with your app's own JWTs (not Supabase Auth), **do not rely on the public `NEXT_PUBLIC_SUPABASE_ANON_KEY` with RLS disabled in production**, since `NEXT_PUBLIC_*` keys are exposed in browser JavaScript.
 
 **Recommended Production Setup (Secure):**
@@ -247,6 +265,7 @@ ALTER TABLE attendees ENABLE ROW LEVEL SECURITY;
 ALTER TABLE timetables ENABLE ROW LEVEL SECURITY;
 ALTER TABLE timetable_entries ENABLE ROW LEVEL SECURITY;
 ALTER TABLE timetable_overrides ENABLE ROW LEVEL SECURITY;
+ALTER TABLE absence_notifications ENABLE ROW LEVEL SECURITY;
 ```
 2. Set `SUPABASE_SERVICE_ROLE_KEY` in your **server-only** environment variables (Vercel & Render — never prefix with `NEXT_PUBLIC_`).
 

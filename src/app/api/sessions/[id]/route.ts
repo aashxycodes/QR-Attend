@@ -13,6 +13,7 @@ import {
     upsertAttendanceStatusByAdmin,
     getStudentsMatchingSession,
     markRemainingClassStudentsAbsent,
+    notifyAbsentStudentsForSession,
     hasSessionTargets,
     doesStudentMatchSession,
 } from '@/lib/db';
@@ -174,6 +175,18 @@ export async function POST(
             status,
             session.subject || session.title
         );
+
+        if (status === 'absent') {
+            await notifyAbsentStudentsForSession(session, [
+                {
+                    studentId: student.student_id,
+                    fullName: student.full_name,
+                    email: student.email,
+                },
+            ]).catch((err) => {
+                console.error('Non-blocking manual absence email error:', err);
+            });
+        }
 
         return NextResponse.json({ attendee: record });
     } catch (error) {
